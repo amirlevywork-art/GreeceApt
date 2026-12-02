@@ -3,21 +3,19 @@ Layer 2 — Condition Gate.
 
 Removes accepted listings whose condition score is below ``MIN_CONDITION_SCORE``.
 
-Thin sale neighborhoods are **not** removed any more: the ranking is by rental yield from a
-static rent benchmark, so a listing in a neighborhood with few sale samples stays eligible.
-A thin sale sample only suppresses the secondary market-discount field
-(``market_analytics.DEFAULT_MIN_SAMPLE_SIZE``). ``MIN_NEIGHBORHOOD_SIZE`` is kept for
-reference by reports only.
+Thin sale neighborhoods are not removed: the ranking is by rental yield from the calibrated
+rent model, so a listing in a neighborhood with few sale samples stays eligible. A thin sale
+sample only suppresses the secondary market-discount field
+(``market_analytics.DEFAULT_MIN_SAMPLE_SIZE``).
 """
 
 from __future__ import annotations
 
 import logging
 
+from greeceapt.rules import MIN_CONDITION_SCORE
 from greeceapt.storage import db_conductor
 
-MIN_CONDITION_SCORE   = 3.0
-MIN_NEIGHBORHOOD_SIZE = 10
 LAYER_NAME            = "Layer 2"
 
 logger = logging.getLogger(__name__)

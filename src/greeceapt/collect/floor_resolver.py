@@ -3,7 +3,7 @@ Resolve a listing's storey from explicit evidence.
 
 Sources, in priority order:
 
-1. ``structured``      — a field that only ever holds a floor (XE schema.org ``floorLevel``);
+1. ``structured``      — a field that only ever holds a floor;
 2. ``spitogatos_code`` — Spitogatos ``floorNumber``, an offset code (NOT a storey);
 3. ``title`` / ``description`` — anchored phrases only ("floor: X", "on the X", "X apartment",
    standalone Greek floor words), so "storage room in the basement" is not floor evidence;
@@ -24,6 +24,7 @@ import html
 import re
 import unicodedata
 from dataclasses import asdict, dataclass
+from typing import Iterable, Mapping
 
 
 CLASS_VALUES: dict[str, float] = {
@@ -360,6 +361,25 @@ def resolve_floor(
     if floor_class not in classes:
         floor_class = sorted(classes)[0]
     return FloorResolution(CLASS_VALUES[floor_class], floor_class, False, evidence)
+
+
+def lowest_floor(evidence: Iterable[Mapping], other_classes: Iterable[object] = ()) -> tuple[float, str] | None:
+    """The lowest floor any explicit evidence names, as ``(value, floor_class)``.
+
+    For a sale flat whose evidence conflicts (decided 2026-12-01: take the lower floor — the
+    rent is then never priced on a floor the flat may not have). ``evidence`` is the stored
+    ``floor_evidence`` (bare numbers are not explicit and are skipped); ``other_classes`` are the
+    floor classes other ads of the flat state. ``None`` when nothing names a floor.
+    """
+    values = [
+        float(item["parsed_value"]) for item in evidence
+        if item.get("source") != "numeric" and item.get("parsed_value") is not None
+    ]
+    values += [CLASS_VALUES[name] for name in other_classes if name in CLASS_VALUES]
+    if not values:
+        return None
+    value = min(values)
+    return value, _class_for_value(value)
 
 
 def apply_floor_resolution(listing: dict) -> FloorResolution:

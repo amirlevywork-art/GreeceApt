@@ -79,7 +79,7 @@
         "p-00259": "f7b438f068701f25"
       },
       "price_eur": 50000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1967
     },
     {
@@ -131,7 +131,7 @@
         "p-00479": "ee8b51a28c794e78"
       },
       "price_eur": 45000.0,
-      "source": "xe"
+      "source": "portal_b"
     },
     {
       "area_sqm": 34.0,
@@ -178,7 +178,7 @@
         "p-00123": "c6c032393ee6336e"
       },
       "price_eur": 69000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1968
     },
     {
@@ -236,7 +236,7 @@
         "p-00410": "95e0ab68709ee1e6"
       },
       "price_eur": 65000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1968
     },
     {
@@ -270,7 +270,7 @@
         "p-00405": "eabce18439e53c43"
       },
       "price_eur": 68000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1956
     },
     {
@@ -346,7 +346,7 @@
         "p-00061": "ec98b34a4ce5959a"
       },
       "price_eur": 60000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1975
     },
     {
@@ -378,7 +378,7 @@
         "p-00031": "95a932b66595709b"
       },
       "price_eur": 68000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1957
     },
     {
@@ -409,7 +409,7 @@
         "p-00350": "ec84f063883f638f"
       },
       "price_eur": 45000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1972
     },
     {
@@ -438,7 +438,7 @@
         "p-00477": "a68099e2b67aa1dd"
       },
       "price_eur": 64000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1970
     },
     {
@@ -504,7 +504,7 @@
         "p-00342": "97e0cc0de2ce7863"
       },
       "price_eur": 70000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1968
     },
     {
@@ -530,7 +530,7 @@
         "p-00317": "e4b51f40f532c22f"
       },
       "price_eur": 68000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1978
     },
     {
@@ -579,7 +579,7 @@
         "p-00312": "cad0856d6b6ad3d0"
       },
       "price_eur": 52000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1979
     },
     {
@@ -639,7 +639,7 @@
         "p-00408": "a7934fe99a8c18b2"
       },
       "price_eur": 44000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1973
     },
     {
@@ -675,7 +675,7 @@
         "p-00269": "faa87441f194aa2f"
       },
       "price_eur": 65000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1965
     },
     {
@@ -705,7 +705,7 @@
         "p-00068": "f2b90ec731c173c2"
       },
       "price_eur": 65000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1966
     },
     {
@@ -769,7 +769,7 @@
         "p-00180": "87714abef7c05544"
       },
       "price_eur": 70000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1981
     },
     {
@@ -811,7 +811,7 @@
         "p-00107": "8fad66e472f0b01a"
       },
       "price_eur": 65000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1960
     },
     {
@@ -877,7 +877,7 @@
         "p-00156": "d29f69c125cc3966"
       },
       "price_eur": 70000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1964
     },
     {
@@ -908,7 +908,7 @@
         "p-00202": "eac037de26da2698"
       },
       "price_eur": 70000.0,
-      "source": "xe"
+      "source": "portal_b"
     },
     {
       "area_sqm": 42.0,
@@ -957,7 +957,7 @@
         "p-00094": "c0946fd31dc11bd9"
       },
       "price_eur": 65000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1966
     },
     {
@@ -993,7 +993,7 @@
         "p-00427": "d379896de0855fa0"
       },
       "price_eur": 59000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1970
     },
     {
@@ -1027,7 +1027,7 @@
         "p-00482": "f9c79424cab24b78"
       },
       "price_eur": 50000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1976
     },
     {
@@ -1073,7 +1073,7 @@
         "p-00473": "8ae011db5eb5c45b"
       },
       "price_eur": 70000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1975
     },
     {
@@ -1109,7 +1109,7 @@
         "p-00015": "a7e6437b79231870"
       },
       "price_eur": 62000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1982
     },
     {
@@ -1141,7 +1141,7 @@
         "p-00131": "91b388742ee869fc"
       },
       "price_eur": 60000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1974
     },
     {
@@ -1207,7 +1207,7 @@
         "p-00242": "c8b941e43d433ef4"
       },
       "price_eur": 50000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1970
     },
     {
@@ -1251,7 +1251,7 @@
         "p-00194": "8fc1686ce3d93634"
       },
       "price_eur": 70000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1970
     },
     {
@@ -1317,7 +1317,7 @@
         "p-00310": "cacd702733659be0"
       },
       "price_eur": 48000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1973
     },
     {
@@ -1365,7 +1365,7 @@
         "p-00290": "b21b61895bb69c6c"
       },
       "price_eur": 59000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1970
     },
     {
@@ -1397,7 +1397,7 @@
         "p-00023": "b4e50b6a694a6b47"
       },
       "price_eur": 50000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1961
     },
     {
@@ -1425,7 +1425,7 @@
         "p-00480": "ad2dc30ecace349a"
       },
       "price_eur": 70000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1966
     },
     {
@@ -1453,7 +1453,7 @@
         "p-00434": "dc8fc1d13387b390"
       },
       "price_eur": 60000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1978
     },
     {
@@ -1477,7 +1477,7 @@
         "p-00005": "d89f23c726e19998"
       },
       "price_eur": 62000.0,
-      "source": "xe"
+      "source": "portal_b"
     },
     {
       "area_sqm": 33.0,
@@ -1510,7 +1510,7 @@
         "p-00093": "868439ecf8f9886e"
       },
       "price_eur": 48000.0,
-      "source": "xe",
+      "source": "portal_b",
       "year_built": 1970
     },
     {

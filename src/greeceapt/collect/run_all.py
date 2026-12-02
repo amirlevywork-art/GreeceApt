@@ -1,19 +1,18 @@
 """
-Runs the Spitogatos collector and merges the results into data/listings.json.
+Runs the collector and merges the results into data/listings.json.
 
-The collector runs in its **own subprocess** (``python -m greeceapt.collect.scrape_spitogatos``),
-so it owns its event loop. It talks to Spitogatos' public JSON APIs as an ordinary HTTP client:
-no browser, no impersonation (decided 2026-11-16). A refusal (403/405/429) stops the run.
+The collector runs in its **own subprocess** (``python -m greeceapt.collect.scrape_spitogatos``), so
+it owns its event loop. It is an ordinary HTTP client that says what it is: no browser, no
+impersonation, no proxies (decided 2026-11-16). ``GREECEAPT_SOURCES`` picks the sources
+(``collect.sources``).
 
-XE is no longer collected (its robots.txt forbids the search pages and it blocked this
-machine; the collector was removed on 2026-11-16). The XE rows already in
-``data/xe_listings.json`` are still merged, so older flats keep their history, but an XE
-advertisement is never treated as live (``scoring.availability``).
+* Spitogatos (public JSON APIs): a refusal (403/405/429) stops the whole run.
 
-Merge phase (``greeceapt.collect.util``): the outputs are merged into one JSON with
-**Quad-Lock** dedupe (pHash + metadata). Site-side search filters apply on each portal; merge
-still moves rows with parseable publication older than ``STALE_DAYS`` to
-``stale_listings.json`` (see ``is_listing_stale_by_publication``).
+Merge phase, two passes that merge with the same rules (``opportunity_dedupe.merge_advertisements``):
+first the conservative photo dedupe (``collect.dedupe``: one-to-one pHash matches plus a metadata
+veto), keeping the URL of the ad it keeps; then the opportunity collapse (``collect.
+opportunity_dedupe``: the same flat posted by several agencies). Rows whose publication is older
+than ``STALE_DAYS`` then go to ``stale_listings.json`` (``is_listing_stale_by_publication``).
 """
 import asyncio
 import json
@@ -33,6 +32,7 @@ from greeceapt.collect import dedupe
 from greeceapt.collect import opportunity_dedupe
 from greeceapt.collect import util as scraper_util
 from greeceapt.collect.opportunity_registry import OpportunityRegistry, attach_opportunity_ids
+from greeceapt.collect.sources import enabled_sources
 from greeceapt.collect.spitogatos.config import EXIT_BLOCKED
 
 # Aliased from ``paths`` so tests can ``monkeypatch.setattr(run_all, "DATA_DIR", tmp)``.
@@ -41,7 +41,6 @@ DATA_DIR = paths.DATA_DIR
 OUTPUT_JSON = paths.LISTINGS_JSON
 DELETED_JSON = paths.DELETED_LISTINGS_JSON
 STALE_JSON = paths.STALE_LISTINGS_JSON
-XE_JSON = paths.XE_LISTINGS_JSON
 SPITOGATOS_JSON = paths.SPITOGATOS_LISTINGS_JSON
 REVIEW_JSON = paths.DATA_DIR / "review_pairs.json"
 OPPORTUNITY_REVIEW_JSON = paths.OPPORTUNITY_REVIEW_JSON
@@ -61,8 +60,12 @@ SCRAPERS = {
 class ScraperBlocked(RuntimeError):
     """A site refused its collector; the run stops there, before merging or asking for more."""
 
+    def __init__(self, message: str, source: str | None = None):
+        super().__init__(message)
+        self.source = source
 
-async def _run_scraper_subprocess(module: str, label: str) -> None:
+
+async def _run_scraper_subprocess(module: str, label: str, source: str | None = None) -> None:
     """Run a scraper module in a child process so it owns its own event loop."""
     logger.info("Subprocess %s: %s -m %s", label, sys.executable, module)
     proc = await asyncio.create_subprocess_exec(
@@ -73,7 +76,7 @@ async def _run_scraper_subprocess(module: str, label: str) -> None:
     )
     rc = await proc.wait()
     if rc == EXIT_BLOCKED:
-        raise ScraperBlocked(f"{label} refused the collector (exit code {rc})")
+        raise ScraperBlocked(f"{label} refused the collector (exit code {rc})", source)
     if rc != 0:
         raise RuntimeError(f"{label} scraper subprocess exited with code {rc}")
     logger.info("%s subprocess finished OK (exit 0).", label)
@@ -81,7 +84,7 @@ async def _run_scraper_subprocess(module: str, label: str) -> None:
 
 async def _merge(*, network_enabled: bool = True) -> tuple[list[dict], list[dict], list[dict]]:
     all_raw: list[dict] = []
-    for path, source in [(XE_JSON, "xe"), (SPITOGATOS_JSON, "spitogatos")]:
+    for path, source in [(SPITOGATOS_JSON, "spitogatos")]:
         if not path.exists():
             logger.warning("Output file missing, skipping: %s", path)
             continue
@@ -162,7 +165,11 @@ async def _merge(*, network_enabled: bool = True) -> tuple[list[dict], list[dict
     deduped: list[dict] = []
     merged_pairs: list[dict] = []
     for group in result.groups:
-        survivor = dict(all_raw[group[0]])
+        members = [all_raw[index] for index in group]
+        survivor = (
+            opportunity_dedupe.merge_advertisements(members, keep_url=members[0].get("url"))
+            if len(members) > 1 else dict(members[0])
+        )
         group_member_urls = [all_raw[index].get("url") or all_raw[index].get("id") for index in group]
         authorizing_evidence = [
             dedupe.pair_evidence_record(all_raw[left], all_raw[right], result.pair_evidence[(left, right)])
@@ -171,12 +178,9 @@ async def _merge(*, network_enabled: bool = True) -> tuple[list[dict], list[dict
             if (left, right) in result.pair_evidence
             and result.pair_evidence[(left, right)].confidence == "HIGH"
         ]
-        for other_idx in group[1:]:
-            absorbed = all_raw[other_idx]
-            survivor_snapshot = dict(survivor)
-            scraper_util.merge_duplicate_listing_into_kept(survivor, absorbed)
+        for absorbed in members[1:]:
             merged_pairs.append({
-                "kept": survivor_snapshot,
+                "kept": dict(members[0]),
                 "absorbed": dict(absorbed),
                 "dedupe_policy_version": DEDUPE_POLICY_VERSION,
                 "group_member_urls": group_member_urls,
@@ -256,6 +260,20 @@ def _write_json_atomic(path, payload) -> None:
     os.replace(tmp, path)
 
 
+def _write_outputs(listings: list[dict], stale_listings: list[dict], merged_pairs: list[dict], *, now) -> None:
+    """listings.json and its two companions, each replaced whole (a stop mid-write leaves the
+    previous file, never a truncated one), then the opportunity IDs they carry."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    registry = assign_opportunity_ids(listings, now=now)
+    try:
+        _write_json_atomic(OUTPUT_JSON, listings)
+        _write_json_atomic(DELETED_JSON, merged_pairs)
+        _write_json_atomic(STALE_JSON, stale_listings)
+        registry.commit()
+    finally:
+        registry.close()
+
+
 def assign_opportunity_ids(listings: list[dict], *, now: datetime) -> OpportunityRegistry:
     """Attach persistent ``opportunity_id``s; the caller commits after outputs are written."""
     registry = OpportunityRegistry(OPPORTUNITY_REGISTRY_DB)
@@ -264,13 +282,13 @@ def assign_opportunity_ids(listings: list[dict], *, now: datetime) -> Opportunit
 
 
 async def main() -> None:
-    sources = list(SCRAPERS)
+    sources = [name for name in enabled_sources() if name in SCRAPERS]
     labels = [SCRAPERS[name][1] for name in sources]
-    logger.info("=== run_all: collecting from %s ===", " + ".join(labels))
+    logger.info("=== run_all: collecting from %s ===", " + ".join(labels) or "nothing")
     started_at = datetime.now(timezone.utc)
 
     results = await asyncio.gather(
-        *(_run_scraper_subprocess(*SCRAPERS[name]) for name in sources),
+        *(_run_scraper_subprocess(*SCRAPERS[name], name) for name in sources),
         return_exceptions=True,
     )
 
@@ -287,20 +305,7 @@ async def main() -> None:
     logger.info("Merging results → %s", OUTPUT_JSON)
     listings, stale_listings, merged_pairs = await _merge(network_enabled=True)
 
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    registry = assign_opportunity_ids(listings, now=started_at)
-    try:
-        with OUTPUT_JSON.open("w", encoding="utf-8") as f:
-            json.dump(listings, f, indent=2, ensure_ascii=False)
-
-        with DELETED_JSON.open("w", encoding="utf-8") as f:
-            json.dump(merged_pairs, f, indent=2, ensure_ascii=False)
-
-        with STALE_JSON.open("w", encoding="utf-8") as f:
-            json.dump(stale_listings, f, indent=2, ensure_ascii=False)
-        registry.commit()
-    finally:
-        registry.close()
+    _write_outputs(listings, stale_listings, merged_pairs, now=started_at)
 
     elapsed = (datetime.now(timezone.utc) - started_at).total_seconds()
     logger.info(
@@ -316,18 +321,7 @@ async def merge_only() -> None:
     """Re-run just the merge/dedupe over existing per-site JSON — no network scrape."""
     logger.info("=== run_all: merge-only (no scrape) ===")
     listings, stale_listings, merged_pairs = await _merge(network_enabled=False)
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    registry = assign_opportunity_ids(listings, now=datetime.now(timezone.utc))
-    try:
-        with OUTPUT_JSON.open("w", encoding="utf-8") as f:
-            json.dump(listings, f, indent=2, ensure_ascii=False)
-        with DELETED_JSON.open("w", encoding="utf-8") as f:
-            json.dump(merged_pairs, f, indent=2, ensure_ascii=False)
-        with STALE_JSON.open("w", encoding="utf-8") as f:
-            json.dump(stale_listings, f, indent=2, ensure_ascii=False)
-        registry.commit()
-    finally:
-        registry.close()
+    _write_outputs(listings, stale_listings, merged_pairs, now=datetime.now(timezone.utc))
     logger.info(
         "merge-only done. %s fresh, %s stale, %s merged pairs.",
         len(listings), len(stale_listings), len(merged_pairs),

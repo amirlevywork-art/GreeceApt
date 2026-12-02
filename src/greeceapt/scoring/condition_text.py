@@ -1,7 +1,7 @@
 """
 Publisher-stated condition ("needs renovation" / "renovated").
 
-XE exposes it as ``condition`` in ``characteristics_list``; otherwise only anchored English or
+A structured ``condition`` field counts when a listing carries one; otherwise only anchored English or
 Greek phrases in the description count. Mentions of renovating the *building* (facade, common
 areas) or of a *possibility* of renovation are not a statement about the flat.
 """

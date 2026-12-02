@@ -16,9 +16,8 @@ model, estimates the rent it would really let for, and ranks the flats by the yi
 ## Why
 
 Listing sites sort by price or by date. A cheap flat that needs a new kitchen and sits in a
-semi-basement can be a worse investment than a dearer one that is ready to let — and the
-asking rent in an ad is not what a tenant signs for. Answering "what will this flat earn?"
-means pricing the renovation from the photos, predicting the signed rent from thousands of real
+semi-basement can be a worse investment than a dearer one that is ready to let. Answering "what will this flat earn?"
+means pricing the renovation from the photos, predicting the rent from thousands of real
 rentals, and subtracting everything an owner actually pays.
 
 ## How it works
@@ -35,7 +34,8 @@ flowchart LR
 ```
 
 1. **Collect** sale ads from Spitogatos' public JSON endpoints with an ordinary, self-identifying
-   HTTP client; a refusal stops the run.
+   HTTP client and slow pacing. A refusal stops the whole run. Rental-model observations come
+   from Spitogatos too.
 2. **Merge** the ads of one flat (several agencies, different watermarks) using perceptual
    photo hashes, price, area and location — so each flat is ranked once, at its cheapest ad.
 3. **Read the photos** with Qwen3-VL running locally through Ollama. The model reports what it
@@ -53,10 +53,10 @@ The details and the reasoning behind each choice are in
 | | |
 |---|---|
 | **Rent model** | Ridge regression on log-rent with a nearest-rentals location term; **13.2 % MAPE** out of fold vs 20.9 % for a neighborhood €/m² baseline. Conservative rent from split-conformal 10th-percentile bounds per group (~90 % coverage). |
-| **Vision, locally** | One local 4B vision model, chosen in a bake-off against an 8B one on a pairwise-labelled golden set. Evidence-based prompts, deterministic scoring, a content-addressed cache and a health guard that stops a bad run. |
+| **Vision, locally** | One local 4B vision model, chosen for valid output and speed in a controlled comparison with an 8B one (the human-label accuracy check was not completed). Evidence-based prompts, deterministic scoring, a content-addressed cache and a health guard that stops a bad run. |
 | **Renovation engine** | Thresholds calibrated on 102 hand-labelled flats; costs continuous in the score; a separate kitchen/bathroom job priced from Greek market guides when one room is poor. Agrees with what ads say: "renovated" → 83 % none/paint, "needs renovation" → 93 % medium/full. |
 | **Deduplication** | Watermark-resistant photo fingerprints, complete-linkage grouping, human review for ambiguous pairs, persistent flat IDs across runs. |
-| **Honest numbers** | The ranked yield is after vacancy, management, maintenance, insurance, property tax, accountant and 15 % income tax, at the rent tenants *sign* for (asking × 0.9). A lease stated in the ad is used as the rent's floor. |
+| **Honest numbers** | The ranked yield is after vacancy, management, maintenance, insurance, property tax, accountant and 15 % income tax, at a conservative asking rent. A lease stated in the ad is used as the rent's floor. |
 | **Reliability** | Atomic, integrity-checked publishing of the results database; locks so two updates never collide; backups before every update; ~680 offline tests. |
 
 ![A flat's page: price, net yield, the photos and a pre-filled "Before you buy" checklist](docs/images/flat.png)
@@ -91,6 +91,7 @@ started.
 ## Project structure
 
 ```
+update, gui          ./update refreshes the ranking by hand; ./gui opens the local app
 src/greeceapt/
 ├── collect/      1. Spitogatos collector, floor resolution, photo fingerprints, merging ads
 ├── storage/      2. data paths, SQLite databases, neighborhood names
@@ -102,23 +103,25 @@ src/greeceapt/
 ├── evaluation/      offline tools: vision-model bake-off, dedupe evaluation
 ├── main.py          the full pipeline
 └── update.py        ./update: lock, backup, run, change report
-tests/               offline tests and anonymised fixtures
-docs/                architecture, model survey, source evaluation
+tests/               offline tests, one folder per package above, plus anonymised fixtures/
+scripts/             one-off helpers: freeze a test fixture, build a dedupe labelling sheet
+docs/                architecture (with a map of data/), model survey, source evaluation, plans/
+data/                everything the pipeline writes (git-ignored)
 ```
 
 ## Data and ethics
 
 - Built for personal investment research. The collector identifies itself, respects
   robots.txt, reads only public listing endpoints, makes no attempt to evade blocking and stops
-  on the first refusal. A second source was dropped because its terms forbid automated
+  on the first refusal. A third source was dropped because its terms forbid automated
   collection.
 - No scraped data is published: `data/` is git-ignored, and the test fixtures keep only the
   structured fields the code needs — no ad text, no photo links, no contact details.
 
 ## Limitations
 
-- One city and one site; the rent model learns asking rents and corrects them with a single
-  measured discount.
+- One city and one site (Spitogatos); the rent model learns asking rents, and no discount to the
+  signed rent is assumed.
 - Photos cannot show everything: a dim photo of an old kitchen can score well, and whether a
   basement is legally a home cannot be read from an ad — the app lists these as checks for a
   visit.

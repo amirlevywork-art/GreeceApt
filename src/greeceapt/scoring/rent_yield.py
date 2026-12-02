@@ -5,11 +5,11 @@ Consistent with ``yield_model``: when a renovation is charged in ``all_in_cost``
 *post-renovation* rent at the renovation's target visual condition (``estimate.condition_score``,
 8.0). Otherwise it earns rent at its own visual condition. Condition comes from the photos only.
 
-**Rent.** The model learns *asking* rents. A flat lets for less: the first-ranked flat of Nov 2026
-(Ampelokipoi, 46 m² basement) was predicted €536 central / €441 conservative and lets for €400
-(decided 2026-11-16). ``asking_to_achieved`` (10 %) takes asked down to signed rent, so the ranked
-conservative rent is ``rent_lo = model 10th percentile × 0.90`` (€397 there). When the sale ad says
-the flat is let now for a rent (``stated_rent``), that signed rent is its floor (decided
+**Rent.** The model learns *asking* rents, and the ranked conservative rent is its 10th
+percentile as it is: ``asking_to_achieved`` is 0 (decided 2026-12-02 — no discount from asked to
+signed rent is assumed, because none was measured; it was 10 % from 2026-11-16, after one flat
+predicted €441 conservative was found let for €400). When the sale
+ad says the flat is let now for a rent (``stated_rent``), that signed rent is its floor (decided
 2026-11-16): ``rent_lo = max(rent_lo, stated)``, and the central rent is never below it.
 
 **Costs, per year** (``CostAssumptions``; decided 2026-11-16: every cost, a management company and
@@ -27,7 +27,7 @@ the 15 % tax in the ranked yield)::
     = net                → net_yield_lo = net / all_in_cost   (ranked)
 
 ``net_yield_lo_before_tax`` is the same before income tax; ``gross_yield`` is a year of the same
-conservative signed rent over the cost, before anything (decided 2026-11-16: the three yields use
+conservative rent over the cost, before anything (decided 2026-11-16: the three yields use
 one rent, so they differ only by the costs and the tax). The rent is for the flat let unfurnished (the model
 fits "furnished" as a control and predicts without it): furnishing is left to whoever lets it
 (decided 2026-11-16), so it changes neither rent nor cost. Financing and Israeli tax on foreign
@@ -46,7 +46,7 @@ from greeceapt.scoring.yield_model import YieldEstimate
 
 @dataclass(frozen=True)
 class CostAssumptions:
-    asking_to_achieved: float = 0.10     # signed rent = asking rent × (1 − this)
+    asking_to_achieved: float = 0.0      # signed rent = asking rent × (1 − this); none assumed
     vacancy_months: float = 0.5          # empty months a year
     management_months: float = 1.0       # management company: months of rent a year
     maintenance_rate: float = 0.05       # share of the year's rent
@@ -64,7 +64,7 @@ DEFAULT_COSTS = CostAssumptions()
 
 
 def annual_costs(monthly_rent: float, area_sqm: float, costs: CostAssumptions = DEFAULT_COSTS) -> dict[str, float]:
-    """The year in euros for a flat letting at ``monthly_rent`` (already the signed rent)."""
+    """The year in euros for a flat letting at ``monthly_rent`` (after any asked-to-signed discount)."""
     gross = 12.0 * monthly_rent
     vacancy = costs.vacancy_months * monthly_rent
     collected = gross - vacancy
@@ -83,14 +83,12 @@ def annual_costs(monthly_rent: float, area_sqm: float, costs: CostAssumptions = 
 
 @dataclass(frozen=True)
 class RentYield:
-    rent_hat: float | None               # central signed rent a month
-    rent_lo: float | None                # conservative signed rent a month (ranked)
+    rent_hat: float | None               # central rent a month
+    rent_lo: float | None                # conservative rent a month (ranked)
     gross_yield: float | None            # 12 × rent_lo / cost
     net_yield_lo: float | None           # after every cost and income tax (ranked)
     rent_basis: str | None  # as_is | post_renovation
     unavailable_reason: str | None = None
-    # few rentals around it: the rent rests on distant evidence (and a wider conservative bound)
-    few_rentals_nearby: bool = False
     net_yield_lo_before_tax: float | None = None
     costs: dict[str, float] = field(default_factory=dict)   # the conservative year, plus asked rents
 
@@ -118,7 +116,7 @@ def estimate_rent_yield(listing: Mapping[str, Any], estimate: YieldEstimate, mod
     if lat is None or lon is None:
         return _unavailable("no_coordinates")
     subject = dict(listing, latitude=lat, longitude=lon)
-    # its own score, or the renovation's target score (shifted by a stress scenario, if any)
+    # its own score, or the renovation's target score
     asked_hat, asked_lo = model.predict_rent(subject, visual_override=estimate.condition_score)
     basis = "post_renovation" if estimate.renovation_level != "none" else "as_is"
     signed = 1.0 - costs.asking_to_achieved
@@ -137,7 +135,6 @@ def estimate_rent_yield(listing: Mapping[str, Any], estimate: YieldEstimate, mod
         gross_yield=12.0 * rent_lo / cost,
         net_yield_lo=year["net"] / cost,
         rent_basis=basis,
-        few_rentals_nearby=bool(getattr(model, "is_sparse", lambda _: False)(subject)),
         net_yield_lo_before_tax=year["before_tax"] / cost,
         costs={**year, "rent_asked_hat": asked_hat, "rent_asked_lo": asked_lo, "rent_model_lo": model_lo,
                **({"rent_stated": lease} if lease is not None else {})},

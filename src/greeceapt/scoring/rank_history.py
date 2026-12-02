@@ -7,9 +7,8 @@ Every scoring run appends one snapshot of ``method_ranks`` (the net-yield rank o
 
 A listing counts as **gone** only against a *complete* search sweep (``spitogatos_sweep.json``,
 written when the scraper reaches the last results page): none of its Spitogatos URLs was seen
-since that sweep started. Flats with no Spitogatos URL, or also listed on XE (whose coverage is
-partial), are left out. The report uses the latest snapshot taken at least ``min_days`` before the
-sweep, so each flat had time to sell.
+since that sweep started. Flats with no Spitogatos URL are left out. The report uses the latest
+snapshot taken at least ``min_days`` before the sweep, so each flat had time to sell.
 
     python -m greeceapt.scoring.rank_history            # report (also written to data/)
 """
@@ -95,9 +94,7 @@ def record_snapshot(final_db: Path, history_db: Path, as_of: date) -> int:
 
 
 def gone_status(source_urls: Sequence[str], last_seen: Mapping[str, str | None], sweep_started: str) -> bool | None:
-    """True gone / False still listed / None unknowable (no Spitogatos URL, or also on XE)."""
-    if any("xe.gr" in url for url in source_urls):
-        return None
+    """True gone / False still listed / None unknowable (no Spitogatos URL)."""
     spitogatos = [url for url in source_urls if "spitogatos.gr" in url]
     if not spitogatos:
         return None

@@ -1,7 +1,7 @@
 """
 main.py — Top-level pipeline orchestrator.
 
-  1. Scrape — ``run_all``: Spitogatos (XE is no longer collected) →
+  1. Scrape — ``run_all``: Spitogatos (``GREECEAPT_SOURCES``) →
      floors resolved → photo dedupe → opportunity collapse → ``data/listings.json`` (with
      persistent opportunity IDs).
   2. Ingest — ``listings.json`` → ``data/ingested_listings.db``.
@@ -11,7 +11,7 @@ main.py — Top-level pipeline orchestrator.
      → ``data/final_deals.db`` (published atomically).
 
 CLI:
-  python -m greeceapt.main [--as-of YYYY-MM-DD] [--renovation-budgets PATH]
+  python -m greeceapt.main [--as-of YYYY-MM-DD] [--interim-every N] [--renovation-budgets PATH]
   python -m greeceapt.main --score-only [--as-of YYYY-MM-DD] [--renovation-budgets PATH]
 
 ``--as-of`` is the run date recorded in the results (default: today, captured once at start). ``--renovation-budgets`` is a JSON object keyed by opportunity ID or
@@ -70,7 +70,7 @@ def run_full_pipeline(
         logger.info("--- Interim ranking after %s Layer 1 listings ---", scored)
         scoring_run(as_of=as_of, renovation_budgets=renovation_budgets)
 
-    ai_run(interim_every=interim_every, on_interim=interim)
+    ai_run(interim_every=interim_every, on_interim=interim, as_of=as_of)
 
     logger.info("--- Stage 3b: Rent model (monthly refresh) ---")
     from greeceapt.rent.refresh import refresh_if_due

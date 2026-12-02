@@ -162,8 +162,11 @@ def backup_sources() -> list[Path]:
     from greeceapt.rent import config as rent_config
 
     return [
-        paths.SPITOGATOS_LISTINGS_JSON, paths.INGESTED_DB, paths.UPDATED_DB, paths.FINAL_DB,
-        paths.RANK_HISTORY_DB, paths.OPPORTUNITY_REGISTRY_DB, rent_config.RENT_MODEL_JSON,
+        paths.SPITOGATOS_LISTINGS_JSON,
+        paths.INGESTED_DB, paths.UPDATED_DB, paths.FINAL_DB,
+        paths.RANK_HISTORY_DB, paths.OPPORTUNITY_REGISTRY_DB,
+        rent_config.RENTALS_DB, rent_config.RENT_MODEL_JSON, rent_config.RENT_MODEL_REPORT,
+        rent_config.RENT_MODEL_HISTORY,
     ]
 
 

@@ -25,6 +25,6 @@ not implemented. Revisit only with written permission from Plot.gr (car.gr).
 - Athens Center (`location=46`), sale (`category=20004`), €30–70k: 1,814 listings of all types
   (~58% residential in a 120-row sample), 51 from private sellers.
 - 70 of 72 sampled residential listings published before November (97%) already appear in the
-  November XE/Spitogatos data (same price, area ±1 m²), so the expected gain was small.
+  November Spitogatos data (same price, area ±1 m²), so the expected gain was small.
 - These figures came from manual research in a browser during planning (a few dozen requests);
   no collection pipeline was built.

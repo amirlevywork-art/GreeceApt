@@ -17,7 +17,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from greeceapt.gui import queries, review
-from greeceapt.gui.actions import ACTIONS, resolve_params, validate_params
+from greeceapt.gui.actions import ACTIONS
 from greeceapt.gui.jobs import JobManager
 
 STATIC = Path(__file__).with_name("static")
@@ -92,7 +92,7 @@ def create_app(*, token: str | None = None, manager: JobManager | None = None,
     def status() -> dict[str, Any]:
         return {"last_update": queries.last_update_text(), "ollama": ollama(),
                 "ranking_built_at": queries.ranking_built_at(),
-                "notices": queries.notices(), "busy": [j.to_json(tail=0) for j in jobs.running()],
+                "notices": queries.notices(),
                 "outside_pipeline": jobs.external_pipelines()}
 
     @app.get("/api/review")
@@ -113,7 +113,7 @@ def create_app(*, token: str | None = None, manager: JobManager | None = None,
     # ── actions and jobs ─────────────────────────────────────────────────────
     @app.get("/api/actions")
     def actions() -> list[dict[str, Any]]:
-        return [{**a.to_json(), "params": resolve_params(a)} for a in ACTIONS.values()]
+        return [a.to_json() for a in ACTIONS.values()]
 
     @app.get("/api/jobs")
     def list_jobs() -> list[dict[str, Any]]:
@@ -124,13 +124,9 @@ def create_app(*, token: str | None = None, manager: JobManager | None = None,
         key = str(body.get("action"))
         if key not in ACTIONS:
             raise HTTPException(404, "unknown action")
-        try:
-            params = validate_params(ACTIONS[key], body.get("params") or {})
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from None
         if ACTIONS[key].network and body.get("confirmed") is not True:
             raise HTTPException(409, "network action needs confirmation")
-        return jobs.submit(key, params).to_json()
+        return jobs.submit(key).to_json()
 
     @app.post("/api/jobs/{job_id}/stop")
     def stop_job(job_id: str) -> dict[str, Any]:

@@ -15,7 +15,6 @@ FINAL_DB = DATA_DIR / "final_deals.db"
 LISTINGS_JSON = DATA_DIR / "listings.json"
 DELETED_LISTINGS_JSON = DATA_DIR / "deleted_listings.json"
 STALE_LISTINGS_JSON = DATA_DIR / "stale_listings.json"
-XE_LISTINGS_JSON = DATA_DIR / "xe_listings.json"
 SPITOGATOS_LISTINGS_JSON = DATA_DIR / "spitogatos_listings.json"
 # Written when a Spitogatos search sweep reaches its last page (see collect.spitogatos.scrape).
 SPITOGATOS_SWEEP_JSON = DATA_DIR / "spitogatos_sweep.json"
@@ -30,6 +29,8 @@ BACKUPS_DIR = DATA_DIR / "backups"
 # Per-run snapshots of every ranking method, for checking them against later delistings.
 RANK_HISTORY_DB = DATA_DIR / "rank_history.sqlite3"
 RANK_HISTORY_REPORT = DATA_DIR / "rank_history_report.md"
+# Flats advertised for sale and for rent at once: the rent model checked against real rents.
+RENT_SALE_PAIRS_JSON = DATA_DIR / "rent_sale_pairs.json"
 # Standalone {photo_url: phash} cache. Survives listings.json being rebuilt or wiped,
 # so a fresh scrape does not re-download every image just to re-hash it.
 PHASH_CACHE_JSON = DATA_DIR / "phash_cache.json"

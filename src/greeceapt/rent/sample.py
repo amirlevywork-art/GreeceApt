@@ -21,6 +21,9 @@ from greeceapt.rent import store
 logger = logging.getLogger(__name__)
 
 
+BELOW_GROUND = frozenset({"basement", "semi_basement"})
+
+
 def duplicate_key(row: dict[str, Any]) -> tuple:
     """Same flat advertised by several agencies: same place (~100 m), size, rent and floor."""
     lat, lon = row.get("latitude"), row.get("longitude")
@@ -112,6 +115,44 @@ def mark_sample(size: int = cfg.SAMPLE_SIZE) -> dict[int, str]:
         for stratum in chosen.values():
             strata[stratum] += 1
         logger.info("Vision sample: %s rentals across %s neighborhoods.", len(chosen), len(strata))
+        return chosen
+    finally:
+        conn.close()
+
+
+def grow_sample(rows: list[dict[str, Any]], limit: int) -> dict[int, str]:
+    """``{row id: stratum}`` for up to ``limit`` eligible rentals not yet in the sample: the
+    basements and semi-basements first, then the newest (they show today's market and stay
+    longest in the training window). A copy of a rental already sampled (``duplicate_key``) is
+    skipped.
+
+    Below ground first (decided 2026-12-02): 48 % of the ranked sale flats are below ground
+    against 7 % of the scored rentals (182), and that is where every model tried predicts worst.
+
+    Without this, rentals collected after the sample was drawn were never image-scored, so the
+    condition effect was fitted on an ever smaller and older part of the training set
+    (Dec 2026: 2,500 sampled, all scored; 1,209 eligible rentals outside the sample).
+    """
+    sampled_keys = {duplicate_key(r) for r in rows if r.get("in_vision_sample")}
+    fresh = [
+        r for r in collapse_duplicates(r for r in rows if eligible(r))
+        if not r.get("in_vision_sample") and duplicate_key(r) not in sampled_keys
+    ]
+    fresh.sort(key=lambda r: (r.get("floor_class") in BELOW_GROUND,
+                              str(r.get("last_seen_at") or r.get("first_seen_at") or ""), r["id"]), reverse=True)
+    return {r["id"]: str(r.get("hood_l4") or r.get("neighborhood") or "unknown") for r in fresh[: max(0, limit)]}
+
+
+def mark_grown(limit: int = cfg.SAMPLE_GROW_PER_RUN) -> dict[int, str]:
+    conn = store.connect()
+    try:
+        chosen = grow_sample(store.all_rows(conn), limit)
+        conn.executemany(
+            "UPDATE listings SET in_vision_sample = 1, sample_stratum = ? WHERE id = ?",
+            [(stratum, row_id) for row_id, stratum in chosen.items()],
+        )
+        conn.commit()
+        logger.info("Vision sample grown by %s new rentals (at most %s a run).", len(chosen), limit)
         return chosen
     finally:
         conn.close()

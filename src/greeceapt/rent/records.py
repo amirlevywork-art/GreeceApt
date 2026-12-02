@@ -1,4 +1,7 @@
-"""Turn a Spitogatos rental (search row + detail payload) into one flat record. Pure."""
+"""Turn a Spitogatos rental (search row + detail payload) into one flat record. Pure.
+
+``RECORD_COLUMNS`` is the rentals.db schema for Spitogatos rental observations.
+"""
 
 from __future__ import annotations
 
@@ -47,6 +50,10 @@ RECORD_COLUMNS: tuple[tuple[str, str], ...] = (
     ("photos_count", "INTEGER"),
     ("scraped_at", "TEXT"),
     ("raw_json", "TEXT"),
+    # Explicit provenance and durable listing identity. The current rental pipeline accepts only
+    # Spitogatos; ``spitogatos_id`` remains for rows written before these generic columns existed.
+    ("source", "TEXT"),
+    ("source_listing_id", "TEXT"),
 )
 
 
@@ -111,6 +118,8 @@ def build_record(search_row: Mapping[str, Any], detail: Mapping[str, Any] | None
     record: dict[str, Any] = {
         "url": listing_url(pid),
         "spitogatos_id": str(pid) if pid is not None else None,
+        "source": "spitogatos",
+        "source_listing_id": str(pid) if pid is not None else None,
         "rent_eur": P.clean_float(search_row.get("price", d.get("price"))),
         "area_sqm": P.clean_float(d.get("sq_meters", search_row.get("sq_meters"))),
         "neighborhood": canonical_neighborhood(neighborhood_raw),

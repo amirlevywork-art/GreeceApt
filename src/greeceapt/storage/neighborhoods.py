@@ -1,7 +1,7 @@
 """
 Canonical neighborhood names.
 
-XE and Spitogatos spell the same area differently (Kypseli / Kipseli, Amerikis Square /
+Sources spell the same area differently (Kypseli / Kipseli, Amerikis Square /
 Plateia Amerikis, …). Canonical keys follow the Spitogatos/Indomio area taxonomy, which is
 also the unit flats are ranked within. The mapping is an explicit, reviewed alias table — never
 fuzzy matching; names without an alias pass through unchanged.

@@ -1,16 +1,13 @@
 """Which advertisements of an opportunity are still tracked, and at what price.
 
-The ingest database accumulates: a flat stays in it after its advertisement left the site, and
-flats first found on XE stay after XE collection was turned off. Before ranking, every
-opportunity is checked against what the collectors still follow:
+The ingest database accumulates: a flat stays in it after its advertisement left the site.
+Before ranking, every opportunity is checked against what the collectors still follow:
 
 * a Spitogatos advertisement is live unless the store stamped it ``gone_since`` (a trusted
-  search sweep did not see it — sold, withdrawn, or priced out of the searched range);
-* an XE advertisement is never live: XE is no longer collected (2026-11-16), so nothing checks
-  that it still exists or what it costs today.
+  search sweep did not see it — sold, withdrawn, or priced out of the searched range).
 
 An opportunity with no live advertisement stays in the output, unranked, with the reason
-``no_longer_listed`` or ``xe_only_untracked``. One with only some of its advertisements live is
+``no_longer_listed``. One with only some of its advertisements live is
 ranked on the cheapest live one: price, area, price-cut field and the link come from that ad
 (the Spitogatos store's current values; the ad's recorded offer otherwise).
 """
@@ -29,8 +26,7 @@ from greeceapt.storage.util import normalize_listing_url
 logger = logging.getLogger(__name__)
 
 NO_LONGER_LISTED = "no_longer_listed"
-XE_ONLY_UNTRACKED = "xe_only_untracked"
-REASONS = (NO_LONGER_LISTED, XE_ONLY_UNTRACKED)
+REASONS = (NO_LONGER_LISTED,)
 
 
 def _key(url: object) -> str:
@@ -44,17 +40,11 @@ def _host(url: str) -> str:
         return ""
 
 
-def is_xe(url: str) -> bool:
-    return _host(url).endswith("xe.gr")
-
-
 def is_spitogatos(url: str) -> bool:
     return _host(url).endswith("spitogatos.gr")
 
 
-def load_tracked_ads(path: Path | None = None) -> dict[str, dict[str, Any]]:
-    """Spitogatos store rows by normalized URL; empty when the store is missing or unreadable."""
-    path = path or paths.SPITOGATOS_LISTINGS_JSON
+def _store_rows(path: Path) -> dict[str, dict[str, Any]]:
     try:
         rows = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -64,14 +54,12 @@ def load_tracked_ads(path: Path | None = None) -> dict[str, dict[str, Any]]:
     return {_key(row["url"]): row for row in rows if isinstance(row, dict) and row.get("url")}
 
 
-def xe_is_collected() -> bool:
-    """XE is no longer collected; tests of the older fixtures switch this on."""
-    return False
+def load_tracked_ads(path: Path | None = None) -> dict[str, dict[str, Any]]:
+    """Spitogatos store rows by normalized URL; empty when the store is missing or unreadable."""
+    return _store_rows(path or paths.SPITOGATOS_LISTINGS_JSON)
 
 
-def is_live(url: str, tracked: Mapping[str, Mapping[str, Any]], *, xe_tracked: bool) -> bool:
-    if is_xe(url):
-        return xe_tracked
+def is_live(url: str, tracked: Mapping[str, Mapping[str, Any]]) -> bool:
     if is_spitogatos(url):
         row = tracked.get(_key(url))
         return row is None or not row.get("gone_since")  # an ad the store never saw is not judged
@@ -91,20 +79,15 @@ def _members(listing: Mapping) -> list[str]:
     return sorted({_key(url) for url in urls if url})
 
 
-def has_live_ad(
-    listing: Mapping, tracked: Mapping[str, Mapping[str, Any]], *, xe_tracked: bool
-) -> bool:
+def has_live_ad(listing: Mapping, tracked: Mapping[str, Mapping[str, Any]]) -> bool:
     """True while at least one of the opportunity's advertisements is still followed."""
-    return any(is_live(url, tracked, xe_tracked=xe_tracked) for url in _members(listing))
+    return any(is_live(url, tracked) for url in _members(listing))
 
 
-def live_ad_check(
-    *, tracked: Mapping[str, Mapping[str, Any]] | None = None, xe_tracked: bool | None = None
-) -> Callable[[Mapping], bool]:
-    """``has_live_ad`` bound to the current store and sources setting (loaded once)."""
+def live_ad_check(*, tracked: Mapping[str, Mapping[str, Any]] | None = None) -> Callable[[Mapping], bool]:
+    """``has_live_ad`` bound to the current store (loaded once)."""
     tracked = load_tracked_ads() if tracked is None else tracked
-    xe_tracked = xe_is_collected() if xe_tracked is None else xe_tracked
-    return lambda listing: has_live_ad(listing, tracked, xe_tracked=xe_tracked)
+    return lambda listing: has_live_ad(listing, tracked)
 
 
 def _live_offers(
@@ -136,7 +119,6 @@ def apply_availability(
     candidates: Sequence[MutableMapping],
     *,
     tracked: Mapping[str, Mapping[str, Any]] | None = None,
-    xe_tracked: bool | None = None,
 ) -> dict[str, int]:
     """Mark opportunities with no live ad and re-base the others on their cheapest live ad.
 
@@ -144,15 +126,13 @@ def apply_availability(
     (``rebased``), or marked unavailable (one count per reason).
     """
     tracked = load_tracked_ads() if tracked is None else tracked
-    xe_tracked = xe_is_collected() if xe_tracked is None else xe_tracked
-    counts = {"live": 0, "rebased": 0, NO_LONGER_LISTED: 0, XE_ONLY_UNTRACKED: 0}
+    counts = {"live": 0, "rebased": 0, NO_LONGER_LISTED: 0}
     for listing in candidates:
         members = _members(listing)
-        live = [url for url in members if is_live(url, tracked, xe_tracked=xe_tracked)]
+        live = [url for url in members if is_live(url, tracked)]
         if not live:
-            reason = XE_ONLY_UNTRACKED if members and all(is_xe(url) for url in members) else NO_LONGER_LISTED
-            listing["unavailable_reason"] = reason
-            counts[reason] += 1
+            listing["unavailable_reason"] = NO_LONGER_LISTED
+            counts[NO_LONGER_LISTED] += 1
             continue
         listing.pop("unavailable_reason", None)
         offers = _live_offers(listing, live, tracked) if len(live) < len(members) else []
@@ -169,7 +149,7 @@ def apply_availability(
         counts["rebased"] += 1
     logger.info(
         "Availability: %s opportunities as advertised, %s re-based on their cheapest live ad, "
-        "%s no longer listed, %s only on XE (no longer collected).",
-        counts["live"], counts["rebased"], counts[NO_LONGER_LISTED], counts[XE_ONLY_UNTRACKED],
+        "%s no longer listed.",
+        counts["live"], counts["rebased"], counts[NO_LONGER_LISTED],
     )
     return counts

@@ -24,14 +24,12 @@ import logging
 from datetime import date
 from typing import Mapping, MutableMapping, Sequence
 
+from greeceapt.rules import MAX_DAYS_ON_MARKET, MIN_AREA_SQM, MIN_USABLE_PHOTOS
 from greeceapt.scoring.seller_signals import seller_signals
 from greeceapt.scoring.yield_model import _accepted_image_count
 
 logger = logging.getLogger(__name__)
 
-MAX_DAYS_ON_MARKET = 180   # decided 2026-11-16 (was 120)
-MIN_USABLE_PHOTOS = 3
-MIN_AREA_SQM = 20
 ON_MARKET_TOO_LONG = "on_market_too_long"
 TOO_FEW_USABLE_PHOTOS = "too_few_usable_photos"
 AREA_BELOW_RENT_DATA = "area_below_rent_data"
@@ -51,6 +49,14 @@ def no_living_space_seen(listing: Mapping) -> bool:
     return bool(rooms) and not (set(rooms) & _LIVING_ROOMS)
 
 
+def on_market_too_long(listing: Mapping, *, as_of: date) -> bool:
+    """First advertised more than ``MAX_DAYS_ON_MARKET`` days before ``as_of``, counted from the
+    flat's oldest advertisement. Layer 1 asks this too, so it spends no vision time on a flat
+    that is left unranked whatever its photos show."""
+    days = seller_signals(listing, as_of=as_of).days_on_market
+    return days is not None and days > MAX_DAYS_ON_MARKET
+
+
 def _number(value: object) -> float | None:
     try:
         return float(str(value))
@@ -64,9 +70,8 @@ def apply_listing_filters(candidates: Sequence[MutableMapping], *, as_of: date) 
     for listing in candidates:
         if listing.get("unavailable_reason"):
             continue
-        days = seller_signals(listing, as_of=as_of).days_on_market
         area = _number(listing.get("area_sqm"))
-        if days is not None and days > MAX_DAYS_ON_MARKET:
+        if on_market_too_long(listing, as_of=as_of):
             reason = ON_MARKET_TOO_LONG
         elif area is not None and 0 < area < MIN_AREA_SQM:
             reason = AREA_BELOW_RENT_DATA

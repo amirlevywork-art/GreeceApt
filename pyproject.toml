@@ -31,7 +31,7 @@ where = ["src"]
 "greeceapt.gui" = ["static/*"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = [".", "src"]
 testpaths = ["tests"]
 addopts = "-m 'not live'"
 markers = [

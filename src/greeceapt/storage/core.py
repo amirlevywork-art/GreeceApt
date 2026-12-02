@@ -1,6 +1,6 @@
 """
 Listings DB: schema, connection, and insert logic.
-Stores scraped XE.gr listings in data/ingested_listings.db.
+Stores the merged sale listings (Spitogatos) in data/ingested_listings.db.
 """
 
 import json
@@ -97,15 +97,15 @@ def create_tables() -> None:
             ("vision_filter_mode", "TEXT"),
             ("visual_score_v1_backup", "REAL"),
             ("source",             "TEXT"),
-            # Publisher-supplied condition ("Renovated" / "Needs renovation") from XE.
+            # Publisher-supplied condition ("Renovated" / "Needs renovation"), when a listing carries one.
             ("condition",          "TEXT"),
-            # Floor resolution (scraper/floor_resolver.py). ``floor`` keeps INTEGER affinity;
+            # Floor resolution (collect/floor_resolver.py). ``floor`` keeps INTEGER affinity;
             # SQLite stores -0.5 / 0.5 losslessly as REAL there.
             ("floor_class",             "TEXT"),
             ("floor_conflict",          "INTEGER NOT NULL DEFAULT 0"),
             ("floor_conflict_adjacent", "INTEGER NOT NULL DEFAULT 0"),
             ("floor_evidence_json",     "TEXT"),
-            # Opportunity collapse (scraper/opportunity_dedupe.py + opportunity_registry.py).
+            # Opportunity collapse (collect/opportunity_dedupe.py + opportunity_registry.py).
             ("opportunity_id",          "TEXT"),
             ("source_urls_json",        "TEXT"),
             ("advertised_offers_json",  "TEXT"),
@@ -160,7 +160,7 @@ def _price_changed(old: object, new: object, *, eps: float = 0.5) -> bool:
 def _recover_neighborhood(raw: dict) -> tuple[str | None, str | None]:
     """
     Recover neighborhood/municipality from address_raw when scraper left them blank.
-    Handles the XE pattern "City (Neighborhood)" stored in address_raw.
+    Handles the pattern "City (Neighborhood)" stored in address_raw.
     Returns (municipality, neighborhood) — may both be None if not recoverable.
     """
     municipality = raw.get("municipality") or None
@@ -182,7 +182,7 @@ def _recover_neighborhood(raw: dict) -> tuple[str | None, str | None]:
 
 
 def normalize_listing(raw: dict) -> dict:
-    """Convert a raw scraper dict (XE or Spitogatos) to DB row format."""
+    """Convert a raw scraper dict (Spitogatos) to DB row format."""
     url = normalize_listing_url(raw.get("url"))
     photo_urls = raw.get("photo_urls") or []
     if not isinstance(photo_urls, list):

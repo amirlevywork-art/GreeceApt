@@ -1,7 +1,14 @@
 """
 Cost and condition of a sale flat before its rent is estimated (``scoring/rent_yield.py``).
 
-    all_in_cost = price × (1 + acquisition_rate) + renovation (supplied or estimated)
+    all_in_cost = price × (1 + acquisition_rate) + acquisition_fixed_eur + renovation (supplied or estimated)
+
+* **Purchase costs** — a share of the price plus a fixed part (decided 2026-12-02; it was a flat
+  8 % of the price, which flattered cheap flats: the lawyer, the notary and the engineer do not
+  get cheaper with the flat). The share is the transfer tax (3.09 %) and the agent (2 % + 24 % VAT);
+  the fixed part is a lawyer (€650), a notary (€550), the land registry (€250), an engineer's
+  inspection (€300) and translations and sundries (€410). These are working figures, not quotes:
+  about 12 % of a €33,000 flat, 9 % of a €70,000 one.
 
 * **Renovation** — a flat that needs work is charged its renovation and then earns rent at
   ``RENOVATION_TARGET_SCORE`` (Qwen 8.0, the minimal comfortably lettable state, not a showroom),
@@ -29,8 +36,8 @@ from typing import Mapping
 
 from greeceapt.scoring.condition_text import commercial_premises, publisher_condition
 from greeceapt.collect.opportunity_dedupe import normalize_description
+from greeceapt.rules import MIN_CONDITION_SCORE
 
-MIN_CONDITION_SCORE = 3.0
 # Condition factor (score, factor) anchors, linear in between, 1.00 from 8.0 up: how far two
 # condition scores are apart in rent terms (``vision.reliability``).
 CONDITION_ANCHORS: tuple[tuple[float, float], ...] = ((3.0, 0.75), (4.0, 0.85), (6.0, 0.95), (8.0, 1.00))
@@ -64,12 +71,15 @@ RENOVATION_TARGET_SCORE = 8.0
 SPARSE_DESCRIPTION_CHARS = 80
 PRICE_SPREAD_WARNING = 0.02
 THIN_VISUAL_EVIDENCE = 4
-BASE_EXCLUDED_ASSUMPTIONS = ("market_rent_level", "income_tax", "enfia", "financing", "legal_use")
+# What the net yield does not model. Income tax and ENFIA are charged (``rent_yield.annual_costs``)
+# and renovation is estimated or supplied, so none of those is listed.
+BASE_EXCLUDED_ASSUMPTIONS = ("market_rent_level", "financing", "legal_use")
 
 
 @dataclass(frozen=True)
 class YieldAssumptions:
-    acquisition_rate: float = 0.08
+    acquisition_rate: float = 0.0557       # transfer tax 3.09 % + agent 2 % with 24 % VAT
+    acquisition_fixed_eur: float = 2_160.0  # lawyer, notary, land registry, engineer, translations
     full_renovation_eur_per_sqm: float = 500.0
     medium_renovation_eur_per_sqm: float = 250.0
     paint_eur_per_sqm: float = 40.0
@@ -84,6 +94,8 @@ class YieldAssumptions:
     def __post_init__(self) -> None:
         if not (0.0 <= self.acquisition_rate < 1.0) or math.isnan(self.acquisition_rate):
             raise ValueError(f"acquisition_rate must be in [0, 1), got {self.acquisition_rate}")
+        if self.acquisition_fixed_eur < 0 or math.isnan(self.acquisition_fixed_eur):
+            raise ValueError(f"acquisition_fixed_eur must be non-negative, got {self.acquisition_fixed_eur}")
         if min(self.full_renovation_eur_per_sqm, self.medium_renovation_eur_per_sqm, self.paint_eur_per_sqm,
                self.full_renovation_min_eur, self.medium_renovation_min_eur) < 0:
             raise ValueError("renovation rates must be non-negative")
@@ -91,6 +103,7 @@ class YieldAssumptions:
     def to_json(self) -> dict:
         return {
             "acquisition_rate": self.acquisition_rate,
+            "acquisition_fixed_eur": self.acquisition_fixed_eur,
             "full_renovation_eur_per_sqm": self.full_renovation_eur_per_sqm,
             "medium_renovation_eur_per_sqm": self.medium_renovation_eur_per_sqm,
             "paint_eur_per_sqm": self.paint_eur_per_sqm,
@@ -162,6 +175,13 @@ def renovation_cost(score: float, area: float, assumptions: "YieldAssumptions") 
                 rate, minimum = r0 + t * (r1 - r0), m0 + t * (m1 - m0)
                 break
     return max(rate * area, minimum)
+
+
+def repaint_cost(score: float, area: float, assumptions: "YieldAssumptions") -> float:
+    """The repaint part of ``renovation_cost``: its rate, never above the paint rate, no minimum."""
+    if score >= PAINT_RATE_AT_SCORE:
+        return renovation_cost(score, area, assumptions)
+    return assumptions.paint_eur_per_sqm * area
 
 
 def renovation_level(score: float) -> str:
@@ -256,16 +276,11 @@ def suspicious_room_counts(listing: Mapping[str, object], area: float) -> bool:
     return False
 
 
-def _excluded_assumptions(renovation_budget: float, assumptions: YieldAssumptions) -> tuple[str, ...]:
-    # Renovation is either supplied or estimated, so it is no longer an excluded assumption.
-    return BASE_EXCLUDED_ASSUMPTIONS
-
-
 def _excluded(reason: str, risks: set[str], renovation_budget: float, assumptions: YieldAssumptions) -> YieldEstimate:
     return YieldEstimate(
         None, "unranked", tuple(sorted(risks)), (), reason,
         renovation_budget=renovation_budget,
-        excluded_assumptions=_excluded_assumptions(renovation_budget, assumptions),
+        excluded_assumptions=BASE_EXCLUDED_ASSUMPTIONS,
     )
 
 
@@ -285,6 +300,8 @@ def estimate_yield(
         risks.add("semi_basement")
     if _truthy(listing.get("floor_conflict_adjacent")):
         risks.add("floor_conflict_adjacent")
+    if _truthy(listing.get("floor_conflict_lowest")):
+        risks.add("floor_conflict_lowest")
     stated_condition = publisher_condition(listing)
     if stated_condition == "needs_renovation":
         risks.add("needs_renovation")
@@ -322,9 +339,14 @@ def estimate_yield(
         level, renovation = "supplied", renovation_budget
     else:
         level, renovation = renovation_level(score), renovation_cost(score, area, assumptions)
-        jobs = room_jobs(listing, assumptions) if level in ("none", "paint") else {}
-        if jobs:      # a bad kitchen or bathroom in an otherwise fine flat: that room's job too
-            level, renovation = "medium", renovation + sum(jobs.values())
+        # A bad kitchen or bathroom costs at least its own job plus a repaint of the flat. Taking
+        # the dearer of that and the score's own cost keeps the cost continuous in the score:
+        # adding the job only from 7.4 up charged a 40 m² flat €3,800 more at 7.41 than at 7.39.
+        jobs = room_jobs(listing, assumptions)
+        with_rooms = repaint_cost(score, area, assumptions) + sum(jobs.values())
+        if jobs and with_rooms > renovation:
+            renovation = with_rooms
+            level = "medium" if level in ("none", "paint") else level
             risks.update(f"{room}_work" for room in jobs)
     # A renovated flat earns rent at its target score, or its own when that is better (no double
     # penalty: its cost is charged).
@@ -343,14 +365,15 @@ def estimate_yield(
     if suspicious_room_counts(listing, area):
         warnings.append("suspicious_room_counts")
         risks.add("suspicious_room_counts")
-    if "floor_conflict_adjacent" in risks:
-        warnings.append("floor_conflict_adjacent")
+    for floor_warning in ("floor_conflict_adjacent", "floor_conflict_lowest"):
+        if floor_warning in risks:
+            warnings.append(floor_warning)
     accepted = _accepted_image_count(listing)
     if accepted is not None and accepted < THIN_VISUAL_EVIDENCE:
         warnings.append("thin_visual_evidence")
         risks.add("thin_visual_evidence")
 
-    acquisition = price * (1 + assumptions.acquisition_rate)
+    acquisition = price * (1 + assumptions.acquisition_rate) + assumptions.acquisition_fixed_eur
     confidence = "high" if not warnings else "medium" if len(warnings) == 1 else "low"
     return YieldEstimate(
         all_in_cost=acquisition + renovation,
@@ -360,7 +383,7 @@ def estimate_yield(
         exclusion_reason=None,
         renovation_budget=renovation,
         renovation_level=level,
-        excluded_assumptions=_excluded_assumptions(renovation_budget, assumptions),
+        excluded_assumptions=BASE_EXCLUDED_ASSUMPTIONS,
         condition_score=rent_score,
         acquisition_cost=acquisition,
     )

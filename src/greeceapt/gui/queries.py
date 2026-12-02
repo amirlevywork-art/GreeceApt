@@ -236,14 +236,13 @@ def _read_text(path: Path) -> str | None:
 def history() -> dict[str, Any]:
     from greeceapt.rent import config as rent_cfg
 
-    pairs_path = paths.DATA_DIR / "rent_sale_pairs.json"
     return {
-        "updates": list(reversed(_read_jsonl(paths.DATA_DIR / "update_log.jsonl"))),
+        "updates": list(reversed(_read_jsonl(paths.UPDATE_LOG_JSONL))),
         "update_report": _read_text(paths.UPDATE_REPORT_MD),
         "rent_model_report": _read_text(rent_cfg.RENT_MODEL_REPORT),
         "rent_model_history": _read_jsonl(rent_cfg.RENT_MODEL_HISTORY),
-        "pairs": _loads(_read_text(pairs_path), None),
-        "rank_history_report": _read_text(paths.DATA_DIR / "rank_history_report.md"),
+        "pairs": _loads(_read_text(paths.RENT_SALE_PAIRS_JSON), None),
+        "rank_history_report": _read_text(paths.RANK_HISTORY_REPORT),
     }
 
 
@@ -271,17 +270,11 @@ def notices(final_db: Path | None = None) -> list[dict[str, str]]:
         # n_visual counts training rows (duplicates dropped), so only a clear gap is reported
         if isinstance(trained_scored, int) and scored_now - trained_scored >= RETRAIN_NOTICE_MIN:
             out.append({"text": f"{scored_now - trained_scored:,} rentals were scored by the image model since "
-                                "the rent model was trained.", "action": "rent_train"})
+                                "the rent model was trained.", "action": "rent_update"})
     model_mtime = model_path.stat().st_mtime if model_path.exists() else None
     path = final_db or paths.FINAL_DB
     if model_mtime and path.exists() and path.stat().st_mtime < model_mtime:
         out.append({"text": "The rent model is newer than the ranking.", "action": "score_only"})
-    try:
-        pending = len(json.loads((paths.DATA_DIR / "opportunity_review.json").read_text(encoding="utf-8")))
-    except (OSError, ValueError, TypeError):
-        pending = 0
-    if pending:
-        out.append({"text": f"{pending} possible duplicate pairs wait for a decision.", "action": "review"})
     return out
 
 

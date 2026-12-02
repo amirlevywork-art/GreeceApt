@@ -13,7 +13,7 @@ A pair is the same opportunity automatically only when **all** gates hold:
   (resolved to the more pessimistic basement and flagged);
 * at least one strong identity signal: ≥ 3 photo matches; ≥ 2 near photo matches (see
   below); normalized description similarity ≥ 0.92 with both descriptions ≥ 80 normalized
-  characters; the same source property id; ≥ 1 photo match plus exact price, exact rounded
+  characters; ≥ 1 photo match plus exact price, exact rounded
   area, equal known floor class, construction years within one, and equal bedrooms when both
   are sane; or ≥ 1 near photo match plus exact price and rounded area, equal floor class (or
   one unknown) and no contradicting construction year or bedrooms.
@@ -26,8 +26,9 @@ under different names are compared too when they lie within 500 m and their pric
 floor already agree. 16 of the 17 checked pairs were the same flat; the 17th matched only on
 photos of the building's front.
 
-A strong identity signal whose gates conflict goes to review and never auto-collapses; every
-member of an unresolved review pair is marked ``duplicate_review_status="pending"``.
+A strong identity signal whose gates conflict goes to review and never auto-collapses (near
+photo matches excepted: alone they only ever merge, since a pending review hides both flats);
+every member of an unresolved review pair is marked ``duplicate_review_status="pending"``.
 Persisted ``same`` / ``different`` decisions apply only while the pair's identity
 fingerprint is unchanged. Grouping is complete-link, so a bridge cannot join unrelated ads.
 
@@ -50,6 +51,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from greeceapt.storage.util import normalize_listing_url
 from greeceapt.collect.dedupe import PHASH_HAMMING_THRESHOLD, greedy_photo_matching, haversine_m
+from greeceapt.collect.fingerprints import PhotoFingerprint
 from greeceapt.collect.phash_index import PhotoRef, _parse_listing_photos
 
 AREA_ABS_TOLERANCE_SQM = 2.0
@@ -73,6 +75,10 @@ _FILL_FIELDS = (
     "renovation_year", "energy_class", "heating_type", "municipality", "latitude", "longitude",
     "condition",
 )
+# A merged flat's freshness dates are its newest ad's; its first sighting stays the oldest
+# (time on the market: agencies re-post, so the newest ad's date would reset the clock).
+_NEWEST_FIELDS = ("last_seen_at", "updated_at", "scraped_at", "detail_fetched_at")
+_OLDEST_FIELDS = ("first_seen_at",)
 
 
 @dataclass(frozen=True)
@@ -306,8 +312,6 @@ def assess_pair(a: dict, b: dict, photos_a: Sequence[PhotoRef], photos_b: Sequen
         signals.append("photos")
     if similarity is not None and similarity >= DESCRIPTION_SIMILARITY_MIN:
         signals.append("description")
-    if a.get("source_property_id") and a.get("source_property_id") == b.get("source_property_id"):
-        signals.append("source_property_id")
     if (
         matches >= 1
         and price_a is not None and price_a == price_b
@@ -455,6 +459,51 @@ def _missing(value: object) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+def _published(row: dict) -> str:
+    """The ad's most recent publication date (``YYYY-MM-DD``), or "" when it has none."""
+    value = row.get("latest_publication_date") or row.get("publication_date")
+    return "" if _missing(value) else str(value)[:10]
+
+
+def _fingerprint(fingerprints: Mapping[str, object], url: str) -> PhotoFingerprint | None:
+    value = fingerprints.get(url)
+    return value if isinstance(value, PhotoFingerprint) else PhotoFingerprint.from_json(value)
+
+
+def _is_copy(photo: PhotoFingerprint, kept: PhotoFingerprint) -> bool:
+    """The same photograph under another agency's watermark (full or centre hash ≤ 10 apart)."""
+    return any(
+        left is not None and right is not None and (left ^ right).bit_count() < NEAR_PHOTO_DISTANCE
+        for left, right in ((photo.full, kept.full), (photo.center, kept.center))
+    )
+
+
+def _merged_photo_urls(ordered: Sequence[dict], fingerprints: Mapping[str, object]) -> list[str]:
+    """The photos a merged flat is judged on: every photo of its fullest ad (the cheapest among
+    equals), then each other ad's photo that is not a copy of one already kept.
+
+    Two agencies' watermarks put the same photo 4–10 bits apart, beyond the vision service's
+    own duplicate check (≤ 4), so the union made the model score most photos twice: 1,601 of
+    the 1,971 extra photos of 244 merged flats (Dec 2026). The other 370 show what the fullest
+    ad does not (64 flats) and are kept. A photo without a fingerprint cannot be shown to be a
+    copy and is kept too.
+    """
+    fullest = max(ordered, key=lambda row: len(row.get("photo_urls") or []))
+    photos: list[str] = []
+    kept: list[PhotoFingerprint] = []
+    for row in (fullest, *(row for row in ordered if row is not fullest)):
+        for url in row.get("photo_urls") or []:
+            if url in photos:
+                continue
+            fingerprint = _fingerprint(fingerprints, url)
+            if row is not fullest and fingerprint is not None and any(_is_copy(fingerprint, k) for k in kept):
+                continue
+            photos.append(url)
+            if fingerprint is not None:
+                kept.append(fingerprint)
+    return photos
+
+
 def _merge_group(members: list[dict]) -> dict:
     def basis_key(row: dict) -> tuple:
         price = _as_float(row.get("price_eur"))
@@ -465,18 +514,16 @@ def _merge_group(members: list[dict]) -> dict:
 
     offers: dict[str, dict] = {}
     source_urls: set[str] = set()
-    photos: list[str] = []
     fingerprints: dict = {}
     sources: set[str] = set()
     for row in ordered:
         for offer in _offers(row):
             offers.setdefault(str(offer.get("url")), offer)
         source_urls.update(str(url) for url in (row.get("source_urls") or [row.get("url")]) if url)
-        for url in row.get("photo_urls") or []:
-            if url not in photos:
-                photos.append(url)
         fingerprints.update(row.get("photo_fingerprints") or {})
         sources.update(part.strip() for part in str(row.get("source") or "").split("&") if part.strip())
+    # Missing fields come from the most recently published ad first: its information is newest.
+    for row in sorted(ordered, key=_published, reverse=True):
         for name in _FILL_FIELDS:
             if _missing(basis.get(name)) and not _missing(row.get(name)):
                 basis[name] = row[name]
@@ -485,7 +532,8 @@ def _merge_group(members: list[dict]) -> dict:
     adjacent = any(row.get("floor_conflict_adjacent") for row in ordered)
     if floor_classes == _ADJACENT_FLOORS:
         basis["floor"], basis["floor_class"], adjacent = -1.0, "basement", True
-    elif basis.get("floor_class") is None and len(floor_classes) == 1:
+    elif basis.get("floor_class") is None and not basis.get("floor_conflict") and len(floor_classes) == 1:
+        # (an ad contradicting itself is not filled: scoring takes the lowest floor any ad names)
         donor = next(row for row in ordered if row.get("floor_class"))
         basis["floor"], basis["floor_class"] = donor.get("floor"), donor.get("floor_class")
     basis["floor_conflict_adjacent"] = adjacent
@@ -496,13 +544,41 @@ def _merge_group(members: list[dict]) -> dict:
     ]
     if published:
         basis["earliest_publication_date"] = min(published)
+    newest = [value for value in (_published(row) for row in ordered) if value]
+    if newest:
+        basis["publication_date"] = basis["latest_publication_date"] = max(newest)
+    for name in _NEWEST_FIELDS:
+        values = [str(row[name]) for row in ordered if not _missing(row.get(name))]
+        if values:
+            basis[name] = max(values)
+    for name in _OLDEST_FIELDS:
+        values = [str(row[name]) for row in ordered if not _missing(row.get(name))]
+        if values:
+            basis[name] = min(values)
     basis["advertised_offers"] = sorted(offers.values(), key=lambda o: (o.get("price_eur") is None, o.get("price_eur") or 0, str(o.get("url"))))
     basis["source_urls"] = sorted(str(url) for url in source_urls if url)
-    basis["photo_urls"] = photos
-    basis["photos_count"] = len(photos)
+    basis["photo_urls"] = _merged_photo_urls(ordered, fingerprints)
+    basis["photos_count"] = len(basis["photo_urls"])
     basis["photo_fingerprints"] = fingerprints
+    # Older fingerprint forms, still read as fallbacks (``phash_index``, the photo-hash cache).
+    basis["photo_url_hashes"] = {k: v for row in ordered for k, v in (row.get("photo_url_hashes") or {}).items()}
+    basis["image_hashes"] = sorted({h for row in ordered for h in (row.get("image_hashes") or [])})
     basis["source"] = " & ".join(sorted(sources)) if sources else basis.get("source")
     return basis
+
+
+def merge_advertisements(members: Sequence[dict], *, keep_url: str | None = None) -> dict:
+    """One record for several advertisements of the same flat; both merge passes use it.
+
+    Priced on the cheapest ad, with the newest freshness dates, missing fields from the most
+    recently published ad, and the fullest ad's photos plus only new ones (``_merge_group``).
+    ``keep_url``: the photo pass keeps the URL of the ad it kept, which is the key of the flat's
+    row (and price history) in the database.
+    """
+    merged = _merge_group(list(members))
+    if keep_url:
+        merged["url"] = keep_url
+    return merged
 
 
 def _member_urls(listing: dict) -> set[str]:
@@ -530,9 +606,9 @@ def collapse_opportunities(
     blocked_components: Sequence[frozenset[str]] = (),
     is_tracked: Callable[[dict], bool] | None = None,
 ) -> OpportunityCollapseResult:
-    """``is_tracked``: when given, a review pair with an ad nothing follows any more (XE while
-    it is not collected, a Spitogatos ad gone from the site) is dropped instead of marking both
-    sides pending — it cannot be resolved and would only hide the live flat."""
+    """``is_tracked``: when given, a review pair with an ad nothing follows any more (a Spitogatos
+    ad gone from the site) is dropped instead of marking both sides pending — it cannot be
+    resolved and would only hide the live flat."""
     boilerplate = boilerplate_hashes(listings)
     photos = [_photos(listing, boilerplate) for listing in listings]
 

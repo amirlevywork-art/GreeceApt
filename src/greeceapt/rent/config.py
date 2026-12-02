@@ -42,6 +42,8 @@ SAVE_EVERY = 100
 SAMPLE_SIZE = int(os.getenv("RENT_SAMPLE_SIZE", "1500"))
 SAMPLE_MIN_PER_HOOD = 8
 SAMPLE_SEED = 20261105
+# New rentals added to the image sample per "Update rent model" run (~2.5 min each: ~4 h).
+SAMPLE_GROW_PER_RUN = int(os.getenv("RENT_SAMPLE_GROW", "100"))
 SEGMENT_AREA = (18.0, 75.0)
 SEGMENT_RENT = (200.0, 900.0)
 

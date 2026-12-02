@@ -9,10 +9,8 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 // ── icons (feather-style strokes) ─────────────────────────────────────────────
 const ICONS = {
-  home: '<path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/>',
   award: '<circle cx="12" cy="8" r="6"/><path d="M8.2 13.2 7 22l5-3 5 3-1.2-8.8"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
-  star: '<path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>',
   alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/>',
   ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
   pin: '<path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
@@ -20,7 +18,6 @@ const ICONS = {
   play: '<path d="m6 3 14 9-14 9z"/>',
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
-  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"/>',
   left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
@@ -78,7 +75,6 @@ const FLOORS = { basement: "Basement", semi_basement: "Semi-basement", ground: "
 // Short names for table cells (the flat page uses the full ones)
 const FLOORS_SHORT = { basement: "Basement", semi_basement: "Semi-basement", ground: "Ground", elevated_ground: "Raised ground" };
 const floorText = (f) => (f.floor_class === "upper" && isNum(f.floor) ? `Floor ${f.floor}` : FLOORS[f.floor_class] || "Floor unknown");
-const belowGround = (f) => f.floor_class === "basement" || f.floor_class === "semi_basement";
 // Net yield after every cost and tax (Nov 2026: median 2.8 %, best 4.7 %).
 const yclass = (v) => (!isNum(v) ? "y-lo" : v >= 0.035 ? "y-hi" : v >= 0.03 ? "y-ok" : v >= 0.025 ? "y-mid" : "y-lo");
 const ypill = (v) => `<span class="ypill ${yclass(v)}">${pct(v)}</span>`;
@@ -101,6 +97,7 @@ const FLAGS = {
   thin_visual_evidence: ["Few usable photos", "warn", "The condition score rests on few photos."],
   floor_conflict_adjacent: ["Floor unclear", "warn", "The ads disagree: basement or semi-basement."],
   floor_conflict: ["Floor unclear", "warn", "The ads disagree on the floor."],
+  floor_conflict_lowest: ["Floor unclear", "warn", "The ads disagree on the floor; the ranking uses the lowest one they name."],
   duplicate_review_pending: ["Possible duplicate", "warn", "Waiting for your decision under Duplicates."],
 };
 const CHECKS = {
@@ -111,7 +108,6 @@ const CHECKS = {
 };
 const REASONS = {
   on_market_too_long: "On the market over 6 months",
-  xe_only_untracked: "Only on XE (not collected now)",
   no_longer_listed: "No longer listed",
   condition_unaccepted: "Photos not good enough to judge",
   duplicate_review_pending: "Possible duplicate — your decision",
@@ -124,7 +120,6 @@ const REASONS = {
 };
 const REASON_EXPLAIN = {
   on_market_too_long: "It was first advertised more than 6 months ago (counted from its oldest ad). A flat that long on the market usually has a reason; ask the agent why it has not sold.",
-  xe_only_untracked: "It is only advertised on XE, which is not collected now, so its price and availability cannot be kept up to date.",
   no_longer_listed: "Its ads are no longer on Spitogatos: probably sold or withdrawn.",
   condition_unaccepted: "The image model could not judge its condition from the photos, so the renovation cost and the rent cannot be estimated.",
   duplicate_review_pending: "It looks like another ad of the same flat. Decide under Duplicates and re-score.",
@@ -138,11 +133,10 @@ const REASON_EXPLAIN = {
 const reasonText = (r) => REASONS[r] || cap(words(r || "other"));
 const checkText = (r) => { const [code, ...rest] = String(r).split(":"); return (CHECKS[code] || cap(words(code))) + (rest.length ? ` (${rest.join(":").trim()})` : ""); };
 const TIPS = {
-  net: "What you keep each year after everything — half a month empty, a management company (1 month's rent), maintenance (5%), insurance, ENFIA, an accountant and 15% income tax — divided by everything you pay: price + 8% purchase costs + any renovation. Uses the conservative signed rent (asking rents less 10%).",
+  net: "What you keep each year after everything — half a month empty, a management company (1 month's rent), maintenance (5%), insurance, ENFIA, an accountant and 15% income tax — divided by everything you pay: price + 8% purchase costs + any renovation. Uses the conservative rent: an asking rent, with no discount to the signed rent.",
   before_tax: "The same yield before the 15% Greek rental income tax.",
-  gross: "A year of the same conservative rent divided by the total cost, before any running cost or tax.",
   condition: "0–10, judged by the local image model from the photos. Below 8 the cost includes a renovation.",
-  rent: "Conservative – central monthly rent a tenant signs for: the model's asking rent less 10% (ads ask more than flats let for). The conservative figure is the one 90% of similar flats reach.",
+  rent: "Conservative – central monthly rent: the model's asking rent, with no discount to the signed rent. The conservative figure is the one 90% of similar flats reach.",
 };
 const tip = (key) => `<span class="tip" data-tip="${esc(TIPS[key] || key)}">?</span>`;
 
@@ -169,25 +163,13 @@ const store = {
   get: (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } },
   set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
 };
-const DEFAULT_FILTERS = { q: "", hood: "", priceMin: "", priceMax: "", areaMin: "", areaMax: "", aboveOnly: false, hideCheck: false };
+const DEFAULT_FILTERS = { q: "", hood: "" };
 const S = {
   view: "all", flats: [], hoods: {}, meta: {}, actions: [], jobs: [], review: null, status: null, history: null,
-  filters: { ...DEFAULT_FILTERS }, moreFilters: false,
-  sort: {}, unrankedReason: "",
+  filters: { ...DEFAULT_FILTERS },
+  sort: {},
 };
 
-
-function applyFilters(rows) {
-  const F = S.filters, q = F.q.trim().toLowerCase();
-  const n = (v) => (v === "" || v == null ? null : Number(v));
-  const [pmin, pmax, amin, amax] = [n(F.priceMin), n(F.priceMax), n(F.areaMin), n(F.areaMax)];
-  return rows.filter((f) =>
-    (!q || [f.title, f.neighborhood, f.url, floorText(f), f.exclusion_reason].join(" ").toLowerCase().includes(q)) &&
-    (!F.hood || f.neighborhood === F.hood) &&
-    (pmin === null || f.price_eur >= pmin) && (pmax === null || f.price_eur <= pmax) &&
-    (amin === null || f.area_sqm >= amin) && (amax === null || f.area_sqm <= amax) &&
-    (!F.aboveOnly || !belowGround(f)) && (!F.hideCheck || !f.needs_check));
-}
 
 // ── shared pieces ─────────────────────────────────────────────────────────────
 function flagTags(f, max = 99) {
@@ -215,49 +197,13 @@ function hoodOptions() {
   const names = [...new Set(S.flats.filter((f) => f.ranked).map((f) => f.neighborhood).filter(Boolean))].sort();
   return `<option value="">All neighborhoods</option>` + names.map((n) => `<option ${S.filters.hood === n ? "selected" : ""}>${esc(n)}</option>`).join("");
 }
-function filterBar({ extra = "" } = {}) {
-  const F = S.filters;
-  const chips = [];
-  if (F.hood) chips.push(["hood", F.hood]);
-  if (F.priceMin || F.priceMax) chips.push(["price", `€${F.priceMin || 0} – ${F.priceMax ? "€" + F.priceMax : "any"}`]);
-  if (F.areaMin || F.areaMax) chips.push(["area", `${F.areaMin || 0} – ${F.areaMax || "any"} m²`]);
-  if (F.aboveOnly) chips.push(["aboveOnly", "Above ground only"]);
-  if (F.hideCheck) chips.push(["hideCheck", "Without “needs a check”"]);
-  return `<div class="filters">
-      <div class="search">${icon("search")}<input id="f-q" placeholder="Search flats, neighborhoods…" value="${esc(F.q)}"></div>
-      <select id="f-hood">${hoodOptions()}</select>
-      <label class="chk"><input id="f-above" type="checkbox" ${F.aboveOnly ? "checked" : ""}> Above ground only</label>
-      <button class="btn secondary small" id="f-more">${icon("sliders")} ${S.moreFilters ? "Fewer" : "More"} filters</button>
-      <span class="spacer"></span>
-      ${extra}
-    </div>
-    <div class="more-filters ${S.moreFilters ? "" : "hidden"}">
-      <label>Price € <input id="f-pmin" type="number" placeholder="from" value="${esc(F.priceMin)}"> – <input id="f-pmax" type="number" placeholder="to" value="${esc(F.priceMax)}"></label>
-      <label>Size m² <input id="f-amin" type="number" placeholder="from" value="${esc(F.areaMin)}" style="width:76px"> – <input id="f-amax" type="number" placeholder="to" value="${esc(F.areaMax)}" style="width:76px"></label>
-      <label class="chk"><input id="f-check" type="checkbox" ${F.hideCheck ? "checked" : ""}> Hide flats needing a check</label>
-    </div>
-    ${chips.length ? `<div class="active-chips">${chips.map(([k, l]) => `<span class="fchip">${esc(l)}<button data-clear="${k}" title="Remove">×</button></span>`).join("")}
-      <button class="link-btn" id="f-clear">Clear all</button></div>` : ""}`;
-}
 function bindFilters(root) {
   const F = S.filters;
   const on = (id, ev, fn) => { const el = $(id, root); if (el) el.addEventListener(ev, fn); };
   const keep = (fn) => () => { fn(); render({ keepFocus: document.activeElement?.id }); };
   on("#f-q", "input", keep(() => (F.q = $("#f-q", root).value)));
   on("#f-hood", "change", keep(() => (F.hood = $("#f-hood", root).value)));
-  on("#f-pmin", "input", keep(() => (F.priceMin = $("#f-pmin", root).value)));
-  on("#f-pmax", "input", keep(() => (F.priceMax = $("#f-pmax", root).value)));
-  on("#f-amin", "input", keep(() => (F.areaMin = $("#f-amin", root).value)));
-  on("#f-amax", "input", keep(() => (F.areaMax = $("#f-amax", root).value)));
-  on("#f-above", "change", keep(() => (F.aboveOnly = $("#f-above", root).checked)));
-  on("#f-check", "change", keep(() => (F.hideCheck = $("#f-check", root).checked)));
-  on("#f-more", "click", () => { S.moreFilters = !S.moreFilters; render(); });
   on("#f-clear", "click", () => { S.filters = { ...DEFAULT_FILTERS }; render(); });
-  $$("[data-clear]", root).forEach((b) => b.addEventListener("click", () => {
-    const k = b.dataset.clear;
-    if (k === "price") { F.priceMin = ""; F.priceMax = ""; } else if (k === "area") { F.areaMin = ""; F.areaMax = ""; } else F[k] = DEFAULT_FILTERS[k];
-    render();
-  }));
 }
 
 // ── columns & table ───────────────────────────────────────────────────────────
@@ -273,20 +219,14 @@ const COLS = {
     html: (f) => `<span title="${esc(floorText(f))}">${esc(FLOORS_SHORT[f.floor_class] && !(f.floor_class === "upper" && isNum(f.floor)) ? FLOORS_SHORT[f.floor_class] : floorText(f))}</span>` },
   condition: { label: "Condition", num: true, get: (f) => f.visual_score, fmt: (v) => num(v, 1) },
   renovation: { label: "Renovation", num: true, get: (f) => f.renovation_eur, html: (f) => (f.renovation_level && f.renovation_level !== "none" ? `<span title="${esc(cap(f.renovation_level))} renovation">${eur(f.renovation_eur)}</span>` : `<span class="muted">–</span>`) },
-  cost: { label: "Total cost", num: true, get: (f) => f.all_in_cost, fmt: eur },
   rent_lo: { label: "Rent", num: true, get: (f) => f.rent_lo_eur,
     html: (f) => eur(f.rent_lo_eur) + (isNum((f.costs || {}).rent_stated) ? ` <span class="tag" title="The ad says it is let now for ${eur(f.costs.rent_stated)}">let</span>` : "") },
-  rent_hat: { label: "Rent (central)", num: true, get: (f) => f.rent_hat_eur, fmt: eur },
   net: { label: "Net yield", num: true, get: (f) => f.net_yield_lo, html: (f) => ypill(f.net_yield_lo) },
   before_tax: { label: "Before tax", num: true, get: (f) => f.net_yield_lo_before_tax, fmt: (v) => pct(v) },
   gross: { label: "Gross", num: true, cls: "c-opt", get: (f) => f.gross_yield, fmt: (v) => pct(v) },
   dom: { label: "Listed since", num: true, get: (f) => f.first_published || null,
     html: (f) => (f.first_published ? `<span title="${esc(isNum(f.days_on_market) ? f.days_on_market + " days ago — the flat's earliest ad" : "")}">${esc(listedDate(f.first_published))}</span>` : "–") },
   discount: { label: "vs area", num: true, cls: "c-opt", get: (f) => f.market_discount_pct, fmt: (v) => (isNum(v) ? num(v, 0) + "%" : "–") },
-  confidence: { label: "Confidence", get: (f) => f.confidence },
-  flags: { label: "Notes", get: (f) => (f.risk_flags || []).join(" "), html: (f) => `<div class="tags">${flagTags(f, 2)}</div>` },
-  reasons: { label: "What to check", get: (f) => (f.check_reasons || []).join(", "), html: (f) => (f.check_reasons || []).map((r) => `<div class="reason-line">${icon("alert")}<span>${esc(checkText(r))}</span></div>`).join(""), wrap: true },
-  reason: { label: "Why not ranked", get: (f) => f.exclusion_reason, html: (f) => `<span class="tag">${esc(reasonText(f.exclusion_reason || f.rent_unavailable_reason))}</span>` },
 };
 const DEALS_COLS = ["rank", "photo", "neighborhood", "net", "before_tax", "gross", "price", "psqm", "area", "floor",
   "condition", "renovation", "rent_lo", "dom", "discount"];
@@ -350,28 +290,6 @@ VIEWS.all = (main) => {
   $("#export", main).addEventListener("click", () => host._export());
 };
 
-VIEWS.check = (main) => {
-  const rows = applyFilters(S.flats.filter((f) => f.needs_check).map((f) => ({ ...f, _rank: f.rank_in_neighborhood })));
-  main.innerHTML = pageTitle("Needs a check", "Ranked flats that a safety check flagged: the ad places the flat far from where its map pin is, the price per m² is under half the neighborhood's, or it looks unfinished. They keep their rank; look at what to check before relying on it.")
-    + filterBar() + `<div id="tbl"></div>`;
-  bindFilters(main);
-  renderTable($("#tbl", main), rows, ["rank", "photo", "neighborhood", "price", "area", "net", "reasons"], "check", { defaultSort: { key: "net", dir: -1 } });
-};
-
-VIEWS.unranked = (main) => {
-  const all = S.flats.filter((f) => !f.ranked);
-  const counts = {};
-  all.forEach((f) => { const r = f.exclusion_reason || "other"; counts[r] = (counts[r] || 0) + 1; });
-  const rows = applyFilters(all.filter((f) => !S.unrankedReason || (f.exclusion_reason || "other") === S.unrankedReason));
-  main.innerHTML = pageTitle("Not ranked", "Flats that are kept but cannot be ranked, and why.")
-    + `<div class="chips"><span class="chip ${!S.unrankedReason ? "on" : ""}" data-r="">All<b>${all.length}</b></span>${Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([r, n]) =>
-      `<span class="chip ${S.unrankedReason === r ? "on" : ""}" data-r="${esc(r)}">${esc(reasonText(r))}<b>${n}</b></span>`).join("")}</div>`
-    + filterBar() + `<div id="tbl"></div>`;
-  $$(".chip", main).forEach((c) => c.addEventListener("click", () => { S.unrankedReason = c.dataset.r; render(); }));
-  bindFilters(main);
-  renderTable($("#tbl", main), rows, ["photo", "reason", "dom", "neighborhood", "price", "area", "floor"], "unranked", { defaultSort: { key: "price", dir: 1 } });
-};
-
 VIEWS.hoods = (main) => {
   const meta = new Map((S.meta.neighborhoods || []).map((n) => [n.name, n]));
   const names = [...new Set([...meta.keys(), ...Object.keys(S.hoods)])];
@@ -421,16 +339,16 @@ VIEWS.review = async (main) => {
   })));
 };
 
-const ACTION_ICONS = { update_check: "search", update: "refresh", score_only: "award", rent_train: "cpu", rent_pairs: "copy", rent_vision: "photo", rent_refresh: "globe", delisting: "file" };
+const ACTION_ICONS = { update: "refresh", rent_update: "cpu", score_only: "award" };
 VIEWS.actions = (main) => {
   const groups = {};
-  S.actions.forEach((a) => (groups[a.group] = groups[a.group] || []).push(a));
+  S.actions.filter((a) => !a.hidden).forEach((a) => (groups[a.group] = groups[a.group] || []).push(a));
   const last = (key) => (S.history?.jobs || []).find((j) => j.action === key && j.ok);
   main.innerHTML = pageTitle("Tasks", "Everything runs on this Mac. Tasks that contact Spitogatos ask first and stop at once if the site refuses. Progress shows bottom-right, and a task keeps going if you close the window.")
     + `<div class="action-groups">${Object.entries(groups).map(([g, list]) => `<div class="agroup"><h3>${esc(g)}</h3>
       ${list.map((a) => { const busy = busyFor(a), l = last(a.key);
         return `<div class="action"><div class="ic">${icon(ACTION_ICONS[a.key] || "play")}</div><div class="txt"><b>${esc(a.label)}</b><span>${esc(a.description)}</span>
-          <div class="meta">${a.network ? `<span class="net">${icon("globe")} contacts Spitogatos</span>` : `<span>${icon("check")} stays offline</span>`}${l ? `<span>${icon("clock")} last run ${esc(ago(l.at))}</span>` : ""}</div></div>
+          <div class="meta">${a.network ? `<span class="net">${icon("globe")} contacts the sites</span>` : `<span>${icon("check")} stays offline</span>`}${l ? `<span>${icon("clock")} last run ${esc(ago(l.at))}</span>` : ""}</div></div>
           <button class="btn ${busy ? "secondary" : ""} small" data-a="${esc(a.key)}" ${busy ? "disabled" : ""}>${busy ? "Running…" : `${icon("play")} Run`}</button></div>`; }).join("")}</div>`).join("")}</div>`;
   $$("button[data-a]", main).forEach((b) => b.addEventListener("click", () => startAction(b.dataset.a)));
   if (!S.history && !S.historyLoading) {
@@ -458,7 +376,7 @@ VIEWS.history = async (main) => {
     ${pairs && pairs.n ? `<p>${pairs.n} flats: the model was off by ${pct(Math.abs(pairs.median_pct_error), 0)} ${pairs.median_pct_error < 0 ? "on the low side" : "on the high side"} (median), and the asked rent was at least the conservative rent for ${pct(pairs.lower_bound_coverage, 0)} of them.</p>
       <div class="table-card"><table class="grid"><thead><tr><th>Sale ad</th><th class="num">m²</th><th class="num">Price</th><th class="num">Asked rent</th><th class="num">Predicted</th><th class="num">Conservative</th><th class="num">Difference</th></tr></thead><tbody>
       ${pairs.flats.map((f) => `<tr><td><a href="${esc(f.sale_urls[0])}" data-ext="1">${esc(f.sale_urls[0].split("/").pop())}</a>${f.sale_urls.length > 1 ? ` <span class="muted">+${f.sale_urls.length - 1}</span>` : ""}</td><td class="num">${num(f.area_sqm)}</td><td class="num">${eur(f.price_eur)}</td><td class="num">${eur(f.rent_eur)}</td><td class="num">${eur(f.predicted_rent)}</td><td class="num">${eur(f.predicted_rent_lo)}</td><td class="num">${pct(f.pct_error, 0)}</td></tr>`).join("")}
-      </tbody></table></div>` : `<p class="muted">Not run yet (Tasks → Validate on sale/rent pairs).</p>`}
+      </tbody></table></div>` : `<p class="muted">Not run yet (<code>python -m greeceapt.rent pairs</code>).</p>`}
     ${H.rank_history_report ? `<h2 class="section">${icon("ban")} Flats that left the market</h2><div class="md">${markdown(H.rank_history_report)}</div>` : ""}
     <h2 class="section">${icon("clock")} Tasks run from this window</h2>
     <div class="table-card"><div class="table-wrap" style="max-height:260px"><table class="grid"><thead><tr><th>When</th><th>Task</th><th>Result</th><th>Steps</th></tr></thead><tbody>
@@ -544,12 +462,12 @@ async function openFlat(oid) {
         ${f.ranked ? `<h3>The money, step by step</h3>
         <table class="money">
           <tr><td>Asking price</td><td>${eur(f.price_eur)}</td></tr>
-          <tr><td>Purchase costs<small>transfer tax, notary, lawyer, agent — about 8%</small></td><td>${eur(f.cost_before_renovation - f.price_eur)}</td></tr>
+          <tr><td>Purchase costs<small>transfer tax and agent (5.57%), plus about €2,160 for lawyer, notary, registry and engineer</small></td><td>${eur(f.cost_before_renovation - f.price_eur)}</td></tr>
           <tr><td>Renovation<small>${reno ? (((() => { const r = ["kitchen", "bathroom"].filter((k) => (f.risk_flags || []).includes(k + "_work")); return r.length ? `${cap(r.join(" and "))} job (the photos rate ${r.length > 1 ? "them" : "it"} poor), plus what the rest needs` : ""; })()) || `${esc(cap(f.renovation_level))}: condition ${num(f.visual_score, 1)} → ${num(f.visual_score_after, 1)}`) : "none needed"}</small></td><td>${eur(f.renovation_eur || 0)}</td></tr>
           <tr class="total"><td>You pay in total</td><td>${eur(f.all_in_cost)}</td></tr>
           ${isNum(C.rent_stated) && C.rent_stated >= (C.rent_model_lo || 0)
-            ? `<tr><td>Rent a month ${tip("rent")}<small>the current lease (the model alone: ${eur(C.rent_model_lo)} – ${eur((C.rent_asked_hat || 0) * 0.9)})</small></td><td>${eur(f.rent_lo_eur)}</td></tr>`
-            : `<tr><td>Rent a month${f.rent_basis === "post_renovation" ? " (after renovation)" : ""} ${tip("rent")}<small>signed (asking ${eur(C.rent_asked_lo)} – ${eur(C.rent_asked_hat)} less 10%), conservative – central</small></td><td>${eur(f.rent_lo_eur)} – ${eur(f.rent_hat_eur)}</td></tr>`}
+            ? `<tr><td>Rent a month ${tip("rent")}<small>the current lease (the model alone: ${eur(C.rent_model_lo)} – ${eur(C.rent_asked_hat)})</small></td><td>${eur(f.rent_lo_eur)}</td></tr>`
+            : `<tr><td>Rent a month${f.rent_basis === "post_renovation" ? " (after renovation)" : ""} ${tip("rent")}<small>asking rent, conservative – central</small></td><td>${eur(f.rent_lo_eur)} – ${eur(f.rent_hat_eur)}</td></tr>`}
           ${isNum(C.rent_stated) ? `<tr><td>Let now, says the ad<small>${C.rent_stated >= (C.rent_model_lo || 0)
             ? `a tenant pays ${eur(C.rent_stated)}, so the conservative rent is at least that (the model alone: ${eur(C.rent_model_lo)})`
             : `the lease is below the model's ${eur(C.rent_model_lo)} — ask until when; a buyer may keep the tenant at this rent`}</small></td><td>${eur(C.rent_stated)}</td></tr>` : ""}
@@ -640,25 +558,21 @@ function dialog(html) {
   const d = $("#dialog"); d.innerHTML = `<div class="dialog">${html}</div>`; d.classList.remove("hidden");
   return new Promise((resolve) => {
     $$("[data-r]", d).forEach((b) => b.addEventListener("click", () => {
-      const values = {}; $$("input[name]", d).forEach((i) => (values[i.name] = i.value));
-      d.classList.add("hidden"); resolve(b.dataset.r === "ok" ? values : null);
+      d.classList.add("hidden"); resolve(b.dataset.r === "ok");
     }));
   });
 }
 async function startAction(key) {
   const a = S.actions.find((x) => x.key === key);
   if (!a) return;
-  let params = {};
-  if (a.network || (a.params || []).length) {
-    const values = await dialog(`<h3>${esc(a.label)}</h3><p>${esc(a.description)}</p>
-      ${(a.params || []).map((p) => `<label>${esc(p.label)} <input name="${esc(p.name)}" type="number" value="${esc(p.default ?? "")}"></label>`).join("")}
-      ${a.network ? `<div class="net">${icon("globe")}<div><b>This contacts Spitogatos.</b> ${esc(a.network)}</div></div>` : ""}
+  if (a.network) {
+    const ok = await dialog(`<h3>${esc(a.label)}</h3><p>${esc(a.description)}</p>
+      <div class="net">${icon("globe")}<div><b>This contacts the sites.</b> ${esc(a.network)}</div></div>
       <div class="row"><button class="btn ghost" data-r="cancel">Cancel</button><button class="btn" data-r="ok">${icon("play")} Start</button></div>`);
-    if (!values) return;
-    params = values;
+    if (!ok) return;
   }
   try {
-    await post("/api/jobs", { action: key, params, confirmed: Boolean(a.network) });
+    await post("/api/jobs", { action: key, confirmed: Boolean(a.network) });
     toast(`${a.label} started — follow it bottom-right`);
     S.tasksOpen = true;
     pollJobs(true);
@@ -675,7 +589,7 @@ async function pollJobs(soon = false) {
     if (was && was !== j.status && ["ok", "failed", "stopped", "blocked"].includes(j.status)) {
       toast(`${j.label}: ${j.status === "ok" ? "done" : j.status}${j.message ? " — " + j.message : ""}`, 6000);
       S.history = null;
-      if (["score_only", "update", "rent_train", "rent_pairs", "delisting", "rent_refresh"].includes(j.action)) refreshData();
+      if (["score_only", "update", "rent_update"].includes(j.action)) refreshData();
     }
     lastStatuses[j.id] = j.status;
   }
@@ -727,15 +641,12 @@ $("#tasks-pill").addEventListener("click", () => { S.tasksOpen = !S.tasksOpen; r
 
 // ── navigation & status ───────────────────────────────────────────────────────
 const NAV = [
-  ["Flats", [["all", "list", "Deals"]]],
-  ["To review", [["check", "alert", "Needs a check"], ["review", "copy", "Duplicates"], ["unranked", "ban", "Not ranked"]]],
-  ["More", [["hoods", "pin", "Neighborhoods"], ["actions", "play", "Tasks"], ["history", "history", "History"]]],
+  ["Flats", [["all", "list", "Deals"], ["review", "copy", "Duplicates"], ["hoods", "pin", "Neighborhoods"]]],
+  ["More", [["actions", "play", "Tasks"], ["history", "history", "History"]]],
 ];
 function renderNav() {
   const counts = {
-    check: S.flats.filter((f) => f.needs_check).length || "",
     review: (S.review || []).filter((p) => p.holds_ranking).length || "",
-    unranked: S.flats.filter((f) => !f.ranked).length || "",
     all: S.flats.filter((f) => f.ranked).length || "",
   };
   $("#nav").innerHTML = NAV.map(([group, items]) => (group ? `<div class="group">${group}</div>` : "") + items.map(([v, ic, label]) =>
@@ -761,7 +672,7 @@ function renderSideStatus() {
 function sideNotices() {
   const s = S.status || {}, out = [];
   (s.notices || []).forEach((n) => {
-    if (n.action === "rent_train") out.push({ icon: "cpu", label: "Retrain the rent model", text: n.text, action: "rent_train" });
+    if (n.action === "rent_update") out.push({ icon: "cpu", label: "Update the rent model", text: n.text, action: "rent_update" });
     if (n.action === "score_only") out.push({ icon: "refresh", label: "Re-score the ranking", text: n.text, action: "score_only" });
   });
   const holding = (S.review || []).filter((p) => p.holds_ranking).length;

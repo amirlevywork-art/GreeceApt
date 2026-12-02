@@ -12,7 +12,7 @@ from typing import Any, Mapping, Sequence
 
 from greeceapt.rent import config as cfg
 from greeceapt.rent import store
-from greeceapt.rent.features import LABELS
+from greeceapt.rent.features import LABELS, accepted_visual
 from greeceapt.rent.model import LOCATION, RentModel, select_and_fit
 from greeceapt.rent.sample import collapse_duplicates
 
@@ -33,15 +33,23 @@ def training_rows(rows: Sequence[Mapping[str, Any]]) -> tuple[list[dict[str, Any
 
     Only rentals seen within ``TRAIN_WINDOW_DAYS`` of the newest sweep count, so the model
     follows the current market as rentals.db accumulates monthly refreshes.
+
+    Only rentals whose photos were scored count (decided 2026-12-02): every ranked sale flat has
+    a score, and the unscored half are the larger, dearer rentals left out of the image sample.
+    Out of fold on the 2,493 scored rentals of the sale flats' sizes (20–77 m²) the error fell
+    from 10.8 % to 10.3 % and the conservative bound rose from ×0.844 to ×0.850. Keeping only
+    the sale flats' sizes changed nothing (10.8 %), so no size filter is applied.
     """
     dropped: Counter = Counter()
     keep = []
-    stamps = [s for s in (_seen(r) for r in rows) if s is not None]
+    stamps = [s for s in (_seen(r) for r in rows if r.get("source") == "spitogatos") if s is not None]
     cutoff = max(stamps) - timedelta(days=cfg.TRAIN_WINDOW_DAYS) if stamps else None
     for row in rows:
         rent, area = row.get("rent_eur"), row.get("area_sqm")
         seen = _seen(row)
-        if cutoff is not None and seen is not None and seen < cutoff:
+        if row.get("source") != "spitogatos":
+            dropped["non_spitogatos_source"] += 1
+        elif cutoff is not None and seen is not None and seen < cutoff:
             dropped["not_seen_recently"] += 1
         elif not rent or not area or area <= 0:
             dropped["missing_rent_or_area"] += 1
@@ -51,6 +59,8 @@ def training_rows(rows: Sequence[Mapping[str, Any]]) -> tuple[list[dict[str, Any
             dropped["no_coordinates"] += 1
         elif row.get("floor_class") is None or row.get("floor_conflict"):
             dropped["floor_unknown_or_conflict"] += 1
+        elif accepted_visual(row) is None:
+            dropped["no_visual_score"] += 1
         else:
             keep.append(dict(row))
     collapsed = collapse_duplicates(keep)
@@ -66,6 +76,11 @@ def _vision_contract(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     )
     top = versions.most_common(1)[0][0] if versions else (None, None, None)
     return {"n_visual": len(accepted), "model": top[0], "prompt": top[1], "schema": top[2]}
+
+
+def source_summary(rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """Training-row counts by collector, with pre-provenance rows named ``legacy``."""
+    return dict(Counter(str(row.get("source") or "legacy") for row in rows))
 
 
 def run(db_path: Path | None = None, out_path: Path | None = None, report_path: Path | None = None,
@@ -85,7 +100,8 @@ def run(db_path: Path | None = None, out_path: Path | None = None, report_path: 
         "n_train": len(rows),
         "dropped": dict(dropped),
         "vision": _vision_contract(rows),
-        "source": "spitogatos rentals, Athens-Center, last 6 months",
+        "source": "Spitogatos rentals, Athens-Center, last 6 months",
+        "sources": source_summary(rows),
     }
     out = Path(out_path or cfg.RENT_MODEL_JSON)
     out.write_text(json.dumps(model.to_json()), encoding="utf-8")

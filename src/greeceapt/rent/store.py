@@ -40,6 +40,15 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     for name, typedef in RECORD_COLUMNS + _EXTRA_COLUMNS:
         if name not in existing:
             conn.execute(f"ALTER TABLE listings ADD COLUMN {name} {typedef.replace(' UNIQUE', '')}")
+    # 2026-11-16: source identity. Rows written before it are all Spitogatos rentals; only the two
+    # new columns are filled, nothing else in those rows changes.
+    conn.execute(
+        """
+        UPDATE listings SET source = 'spitogatos', source_listing_id = COALESCE(source_listing_id, spitogatos_id)
+        WHERE source IS NULL AND url LIKE 'https://www.spitogatos.gr/%'
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS listings_source_id ON listings (source, source_listing_id)")
     conn.commit()
 
 
@@ -62,12 +71,31 @@ def touch_seen(conn: sqlite3.Connection, url: str, now: str, search_fields: dict
 
 
 def upsert_records(conn: sqlite3.Connection, records: Iterable[dict[str, Any]]) -> int:
-    """Insert new rentals; existing URLs get their data columns replaced (vision columns kept)."""
+    """Insert new rentals; durable source identities or URLs update in place.
+
+    ``source`` plus ``source_listing_id`` is the primary match when present; keeping the original
+    URL also preserves links already referenced by model outputs and vision rows.
+    """
     count = 0
     placeholders = ", ".join("?" for _ in _DATA_COLUMNS)
     updates = ", ".join(f"{name} = excluded.{name}" for name in _DATA_COLUMNS)
+    direct_updates = ", ".join(f"{name} = ?" for name in _DATA_COLUMNS)
     for record in records:
         now = record.get("scraped_at")
+        source, source_listing_id = record.get("source"), record.get("source_listing_id")
+        existing = None
+        if source and source_listing_id:
+            existing = conn.execute(
+                "SELECT id FROM listings WHERE source = ? AND source_listing_id = ? ORDER BY id LIMIT 1",
+                (source, source_listing_id),
+            ).fetchone()
+        if existing is not None:
+            conn.execute(
+                f"UPDATE listings SET {direct_updates}, last_seen_at = ? WHERE id = ?",
+                (*(record.get(name) for name in _DATA_COLUMNS), now, existing["id"]),
+            )
+            count += 1
+            continue
         conn.execute(
             f"""
             INSERT INTO listings (url, {", ".join(_DATA_COLUMNS)}, first_seen_at, last_seen_at)

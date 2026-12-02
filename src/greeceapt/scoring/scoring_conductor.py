@@ -116,7 +116,7 @@ def run(
     as_of: date | None = None,
     renovation_budgets: Mapping[str, float] | None = None,
 ) -> None:
-    from greeceapt.photos.layer_2_aesthetic_filter import MIN_CONDITION_SCORE
+    from greeceapt.rules import MIN_CONDITION_SCORE
     from greeceapt.storage import db_conductor
     from greeceapt.storage.final_db import write_final_database_atomic
     from greeceapt.scoring.availability import apply_availability, live_ad_check
@@ -203,7 +203,7 @@ def run(
                            first_published=signals.first_published)
 
         ranked = [with_signals(deal) for deal in ranked]
-        unranked = [with_signals(deal) for deal in unranked]   # "on the market over 4 months" shows how long
+        unranked = [with_signals(deal) for deal in unranked]   # "on the market over 6 months" shows how long
         flagged = [deal for deal in ranked if deal.needs_check]
         logger.info("Verification: %s of %s ranked flats need a manual check.", len(flagged), len(ranked))
 
@@ -226,7 +226,7 @@ def run(
             "ranking": "within-neighborhood net yield after every cost and tax (rent model)",
             "as_of": as_of.isoformat(),
             "assumptions": assumptions.to_json(),
-            "excluded_assumptions": list(BASE_EXCLUDED_ASSUMPTIONS) + ["renovation (unless supplied)"],
+            "excluded_assumptions": list(BASE_EXCLUDED_ASSUMPTIONS),
             "created_at": datetime.now(timezone.utc).isoformat(),
             "counts": {
                 "db_rows": len(rows), "opportunities": len(candidates),

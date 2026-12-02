@@ -205,7 +205,7 @@ def prefill(deal: Mapping[str, Any], listing: Mapping[str, Any], verdicts: Seque
         status = "warn" if rent_lo and median < rent_lo else "found"
         many = len(comps) != 1
         note = (f"{len(comps)} similar {'below-ground ' if below else ''}flat{'s were' if many else ' was'} advertised for rent within "
-                f"{COMPARABLE_RADIUS_M:.0f} m: median €{median:,.0f} a month asked (signed rents are lower)"
+                f"{COMPARABLE_RADIUS_M:.0f} m: median €{median:,.0f} a month asked"
                 + (f"; the ranking counts on €{rent_lo:,.0f}." if rent_lo else "."))
         if status == "warn":
             note += " The rent nearby is below what the ranking assumes — check with a local agent."
@@ -220,6 +220,9 @@ def prefill(deal: Mapping[str, Any], listing: Mapping[str, Any], verdicts: Seque
     if "floor_conflict_adjacent" in (deal.get("risk_flags") or []):
         items.append(_item("floor", "Confirm the floor", "warn",
                            "The ads disagree between basement and semi-basement; the ranking takes basement."))
+    elif "floor_conflict_lowest" in (deal.get("risk_flags") or []):
+        items.append(_item("floor", "Confirm the floor", "warn",
+                           "The ads disagree on the floor; the ranking takes the lowest one they name."))
     return items
 
 

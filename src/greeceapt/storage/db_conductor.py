@@ -1,9 +1,9 @@
 """
 db_conductor.py — Single entry point for all pipeline database interactions.
 
-Covers updated_listings.db (Layer 0, Layer 1 operations) and
-final_deals.db (scoring output). Never call sqlite3 directly from
-pipeline layers — use this module instead.
+Covers updated_listings.db (Layer 0, Layer 1 operations) and the scoring reads. The final
+database is written by ``storage.final_db``; the rank history, the update report and the rentals
+store keep their own small SQLite access.
 """
 
 from __future__ import annotations
@@ -522,14 +522,24 @@ def remove_low_condition_listings(
 
 
 def get_layer1_priority_rows(conn: sqlite3.Connection) -> dict[str, dict]:
-    """{listing id: price/area/floor/neighborhood} used to order Layer 1 work top-first."""
+    """{listing id: price/area/floor/neighborhood/publication dates} used to order Layer 1 work
+    top-first and to skip flats scoring leaves unranked anyway (on the market too long)."""
     columns = set(_table_columns(conn))
     floor_class = "floor_class" if "floor_class" in columns else "NULL AS floor_class"
+    publication = "publication_date" if "publication_date" in columns else "NULL AS publication_date"
+    earliest = (
+        "CASE WHEN json_valid(raw_json) THEN json_extract(raw_json, '$.earliest_publication_date') END"
+        if "raw_json" in columns else "NULL"
+    )
     rows = conn.execute(
-        f"SELECT id, price_eur, area_sqm, floor, {floor_class}, neighborhood FROM listings"
+        f"SELECT id, price_eur, area_sqm, floor, {floor_class}, neighborhood, {publication}, {earliest} "
+        "FROM listings"
     ).fetchall()
     return {
-        str(r[0]): {"price_eur": r[1], "area_sqm": r[2], "floor": r[3], "floor_class": r[4], "neighborhood": r[5]}
+        str(r[0]): {
+            "price_eur": r[1], "area_sqm": r[2], "floor": r[3], "floor_class": r[4],
+            "neighborhood": r[5], "publication_date": r[6], "earliest_publication_date": r[7],
+        }
         for r in rows
     }
 

@@ -33,7 +33,7 @@ EVAL_DIR = paths.DATA_DIR / "vision_eval"
 PRED_DIR = EVAL_DIR / "predictions"
 LEADERBOARD = EVAL_DIR / "leaderboard.md"
 
-DEFAULT_STRATEGIES = ["V2", "P0", "P1", "P2", "P3", "P4"]
+DEFAULT_STRATEGIES = ["V2"]   # P0–P4 baselines removed 2026-12-01 (results: docs/vision_model_survey.md)
 
 
 def _slug(value: str) -> str:
@@ -152,7 +152,6 @@ def _critical_slice_metrics(
             "bedroom",
             "good_quality",
             "degraded_quality",
-            "xe",
             "spitogatos",
         )
     }
@@ -171,8 +170,6 @@ def _critical_slice_metrics(
             str(golden_by_id.get(image_id, {}).get(key, ""))
             for key in ("url", "photo_url")
         ).lower()
-        if "xe.gr" in source:
-            members["xe"].add(image_id)
         if "spitogatos" in source:
             members["spitogatos"].add(image_id)
 

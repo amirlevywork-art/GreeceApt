@@ -15,10 +15,6 @@ LISTINGS_JSON = SPITOGATOS_LISTINGS_JSON
 SWEEP_JSON = SPITOGATOS_SWEEP_JSON
 LAST_RUN_JSON = SPITOGATOS_LAST_RUN_JSON
 
-SEARCH_URL = (
-    "https://www.spitogatos.gr/en/for_sale-homes/athens-center/"
-    "with_photo/last_update_6months/maxprice-70000"
-)
 SEARCH_API = "https://www.spitogatos.gr/n_api/v1/properties/search-results"
 DETAIL_API = "https://www.spitogatos.gr/n_api/v1/properties/{id}"
 

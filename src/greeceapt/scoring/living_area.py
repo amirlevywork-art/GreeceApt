@@ -66,7 +66,3 @@ def apply_living_area(listings: list[MutableMapping]) -> int:
             changed += 1
     return changed
 
-
-def area_note(listing: Mapping) -> str | None:
-    listed = listing.get("area_listed")
-    return None if listed is None else f"listed as {listed:g} m², of which {listing.get('area_sqm'):g} m² is living space"

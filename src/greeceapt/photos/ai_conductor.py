@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import os
 from collections import Counter, deque
+from datetime import date
 from io import BytesIO
 
 from greeceapt.storage import paths as app_paths
@@ -128,10 +129,9 @@ def smoke_check_scorer(scorer) -> None:
 # ── Top-first ordering ────────────────────────────────────────────────────────
 
 def yield_upper_bound(row) -> float | None:
-    """Within-neighborhood relative-yield upper bound with condition factor 1.0.
-
-    area × floor factor / price; Qwen can only lower the condition factor.
-    """
+    """Layer 1's work order, best first: area × floor factor / price. A heuristic for "most
+    likely to rank high" (the rank itself comes from the rent model), so the flats that matter
+    are scored early in a long run."""
     from greeceapt.scoring.yield_model import floor_factor
 
     def number(value):
@@ -170,6 +170,24 @@ def order_work_items(work_items, bounds: dict, neighborhoods: dict | None = None
     )
 
 
+def skip_too_long_on_market(work_items, rows: dict, *, as_of: date) -> tuple[list, int]:
+    """Drop the listings whose flat was first advertised more than ``MAX_DAYS_ON_MARKET`` days
+    ago: scoring leaves them unranked (``on_market_too_long``) whatever their photos show, so a
+    vision score (~100 s each) would go unused. 405 of 406 such flats had one (Nov 2026).
+
+    Sound per row: a row's own earliest date is never earlier than that of the merged flat it
+    joins in scoring, so a row too old here is too old there. Nothing is removed — the row stays
+    unscored and is offered again next run, so a changed rule brings it back by itself.
+    """
+    from greeceapt.scoring.listing_filters import on_market_too_long
+
+    kept = [
+        item for item in work_items
+        if not (item[0] in rows and on_market_too_long(rows[item[0]], as_of=as_of))
+    ]
+    return kept, len(work_items) - len(kept)
+
+
 def _vision_cache_path():
     from pathlib import Path
 
@@ -184,6 +202,7 @@ def run_layer1(
     service=None,
     interim_every: int = 0,
     on_interim=None,
+    as_of: date | None = None,
 ) -> None:
     """Score all pending listings with Qwen V2 and promote accepted results."""
     from greeceapt.storage import db_conductor
@@ -196,7 +215,8 @@ def run_layer1(
 
     try:
         _run_layer1_v2_impl(
-            db_conductor, service=service, interim_every=interim_every, on_interim=on_interim
+            db_conductor, service=service, interim_every=interim_every, on_interim=on_interim,
+            as_of=as_of,
         )
     finally:
         logging.getLogger().removeHandler(_fh)
@@ -213,7 +233,9 @@ def _is_total_download_failure(result: ListingVisionResult) -> bool:
     )
 
 
-def _run_layer1_v2_impl(db_conductor, *, service=None, interim_every: int = 0, on_interim=None) -> None:
+def _run_layer1_v2_impl(
+    db_conductor, *, service=None, interim_every: int = 0, on_interim=None, as_of: date | None = None
+) -> None:
     """Run the shared V2 service once per listing, without nested model concurrency."""
     from greeceapt.vision.cache import VisionCache
     from greeceapt.vision.ollama import PROMPT_VERSION, OllamaVisionScorer
@@ -252,6 +274,15 @@ def _run_layer1_v2_impl(db_conductor, *, service=None, interim_every: int = 0, o
     finally:
         conn.close()
     if priorities:
+        from greeceapt.scoring.listing_filters import MAX_DAYS_ON_MARKET
+
+        work_items, skipped = skip_too_long_on_market(work_items, priorities, as_of=as_of or date.today())
+        if skipped:
+            logger.info(
+                "Layer 1 V2: skipped %s listings first advertised more than %s days ago "
+                "(unranked as on_market_too_long whatever their photos show).",
+                skipped, MAX_DAYS_ON_MARKET,
+            )
         bounds = {listing_id: yield_upper_bound(row) for listing_id, row in priorities.items()}
         hoods = {listing_id: row.get("neighborhood") for listing_id, row in priorities.items()}
         work_items = order_work_items(work_items, bounds, hoods)
@@ -327,13 +358,13 @@ def _run_layer1_v2_impl(db_conductor, *, service=None, interim_every: int = 0, o
 
 # ── Top-level pipeline runner ─────────────────────────────────────────────────
 
-def run(*, interim_every: int = 0, on_interim=None) -> None:
+def run(*, interim_every: int = 0, on_interim=None, as_of: date | None = None) -> None:
     logger.info("=== AI Conductor: Layer 0 — Metadata Filter ===")
     from greeceapt.photos.layer_0_cleaner import run as layer0
-    layer0()
+    layer0(as_of=as_of)
 
     logger.info("=== AI Conductor: Layer 1 — Qwen Visual Condition Audit ===")
-    run_layer1(interim_every=interim_every, on_interim=on_interim)
+    run_layer1(interim_every=interim_every, on_interim=on_interim, as_of=as_of)
 
     logger.info("=== AI Conductor: Layer 2 — Condition Quality Gate ===")
     from greeceapt.photos.layer_2_aesthetic_filter import run as layer2

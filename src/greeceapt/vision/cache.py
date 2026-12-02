@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
 
 from greeceapt.vision.ollama import VisionInference
 from greeceapt.vision.types import ImageScore, ImageVerdict
@@ -159,28 +157,12 @@ class VisionCache:
     def rollback(self) -> None:
         self._connection.rollback()
 
-    @contextmanager
-    def listing_transaction(self) -> Iterator["VisionCache"]:
-        """Commit all cache writes for one completed listing as a unit."""
-        try:
-            yield self
-        except Exception:
-            self.rollback()
-            raise
-        else:
-            self.commit()
-
     def integrity_check(self) -> str:
         row = self._connection.execute("PRAGMA integrity_check").fetchone()
         return str(row[0]) if row else "unknown"
 
     def close(self) -> None:
         self._connection.close()
-
-    @property
-    def connection(self) -> sqlite3.Connection:
-        """Shared connection for caches participating in the same transaction."""
-        return self._connection
 
     def __enter__(self) -> "VisionCache":
         return self

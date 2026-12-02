@@ -1,5 +1,5 @@
 """
-market_analytics.py — Layer 3: Neighborhood Baseline Computation.
+market_analytics.py — neighborhood sale-price baselines (the secondary "vs area" field).
 
 Produces stable per-neighborhood price anchors using:
   - Double Normalization: normalized_psqm = (price / area) * floor_multiplier

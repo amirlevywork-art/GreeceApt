@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Iterable, Mapping
 
 from greeceapt.scoring.condition_text import publisher_condition
+from greeceapt.rules import MIN_CONDITION_SCORE
 from greeceapt.scoring.yield_model import condition_factor
 
 
@@ -57,7 +58,7 @@ def reliability_report(rows: Iterable[Mapping]) -> dict:
         for i, left in enumerate(members):
             for right in members[i + 1:]:
                 deltas.append(abs(left - right))
-                fl, fr = condition_factor(max(3.0, left)), condition_factor(max(3.0, right))
+                fl, fr = condition_factor(max(MIN_CONDITION_SCORE, left)), condition_factor(max(MIN_CONDITION_SCORE, right))
                 if fl and fr and abs(fl - fr) / max(fl, fr) > 0.05:
                     factor_jumps += 1
 

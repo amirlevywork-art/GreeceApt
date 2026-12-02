@@ -23,13 +23,13 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from greeceapt.storage import paths
-from greeceapt.gui.actions import ACTIONS, Action
+from greeceapt.gui.actions import ACTIONS, ALL, Action
 from greeceapt.gui.progress import History, Tracker
 
 STOP_GRACE_S = 20.0
 POLL_S = 0.2
 # A pipeline started outside this window (./update in a terminal, another GUI) holds these.
-PIPELINE_RESOURCES = frozenset({"network", "update", "final_db", "rent_model", "rentals", "ollama"})
+PIPELINE_RESOURCES = ALL
 EXTERNAL_WAIT = "Waiting for an update that is running outside this window"
 
 

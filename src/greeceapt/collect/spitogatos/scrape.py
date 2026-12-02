@@ -43,7 +43,6 @@ logger = logging.getLogger(__name__)
 _USER_AGENT = "GreeceApt/1.0 (personal flat research; runs only when its owner starts it)"
 
 BLOCK_STATUSES = frozenset({403, 405, 429})
-EXIT_BLOCKED = cfg.EXIT_BLOCKED
 PRICE_TOLERANCE_EUR = 0.5
 _THUMBNAIL_MARK = "_300x220"
 _IMAGE_ID_RE = re.compile(r"/(\d+)_\d+x\d+\.")

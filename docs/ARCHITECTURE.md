@@ -22,7 +22,7 @@ the way it does. Numbers are from the November 2026 data unless stated otherwise
 ```mermaid
 flowchart LR
     subgraph collect["1 · collect/"]
-        A[Spitogatos search<br/>+ ad details] --> B[floor resolver]
+        A[Spitogatos search<br/>+ details] --> B[floor resolver]
         B --> C[photo fingerprints<br/>+ dedupe]
         C --> D[one flat,<br/>many ads]
     end
@@ -55,6 +55,20 @@ and a change report; `python -m greeceapt.main --score-only` re-runs stage 4 alo
 | 3 Photos | `photos/`, `vision/` | `data/updated_listings.db` (with a condition score per flat) |
 | 4 Rank | `scoring/` (+ `rent/`) | `data/final_deals.db`, published atomically |
 
+### What is in `data/`
+
+Everything the pipeline writes lives in `data/` (git-ignored). Nothing there is meant to be edited
+by hand except `opportunity_decisions.json`.
+
+| Kind | Files |
+|---|---|
+| Databases | `ingested_listings.db` (stage 2), `updated_listings.db` (stage 3), `final_deals.db` (stage 4), `rank_history.sqlite3` (one snapshot of the ranking per run), `opportunity_registry.sqlite3` (stable flat ids), `rentals.db` (rental ads for the rent model), `vision_cache.sqlite3` (the vision model's answer per photo) |
+| Collector output | `spitogatos_listings.json` (every ad followed, with `gone_since`), `spitogatos_sweep.json`, `spitogatos_last_run.json`, `listings.json` (the merge: one record per flat), `deleted_listings.json` (which ad was merged into which), `stale_listings.json` (ads too old to rank), `phash_cache.json` (photo fingerprints) |
+| Duplicate review | `opportunity_review.json` (pairs waiting for a verdict), `opportunity_decisions.json` (your verdicts) |
+| Rent model | `rent_model.json`, `rent_model_history.jsonl`, `rent_model_report.md`, `rent_sale_pairs.json` |
+| Run records | `update_log.jsonl`, `update_report.md`, `rank_history_report.md`, `update.lock`, `layer1.log`, `rent_vision.log`, `gui_jobs.jsonl`, `gui_logs/` |
+| Backups | `backups/` — `./update` copies what it is about to change there and keeps the last 5 |
+
 ---
 
 ## 2. Collecting
@@ -71,9 +85,8 @@ and a change report; `python -m greeceapt.main --score-only` re-runs stage 4 alo
 - **Trusted sweeps.** An ad the sweep did not see is marked `gone_since` only when the sweep is
   trusted: it reached the last page, saw ≥ 98 % of the site's own result count and ≥ 70 % of the
   previous trusted sweep. An untrusted sweep still records new ads and price changes.
-- A second source was evaluated and dropped: Plot.gr's terms forbid automated collection
-  ([`plot_gr_probe.md`](plot_gr_probe.md)). XE was collected earlier and is no longer: its
-  robots.txt forbids the search pages. Its stored rows stay as history and are never "live".
+- A third source was evaluated and dropped: Plot.gr's terms forbid automated collection
+  ([`plot_gr_probe.md`](plot_gr_probe.md)).
 
 ---
 
@@ -91,8 +104,14 @@ the area. The ranking must see **one flat**, priced at its **cheapest live ad**.
 3. **Merging ads** (`collect/opportunity_dedupe.py`). Two ads are the same flat on ≥ 3 matching
    photos, or on near matches (Hamming ≤ 10) backed by the exact price and area, within 500 m.
    Groups are formed by complete linkage, so one shared stock photo cannot chain unrelated flats.
-   Fields missing from the cheapest ad (description, year, energy class …) are filled from the
-   others.
+   A stricter photo-only pass (`collect/dedupe.py`) runs first; both passes merge with the same
+   rules below (`merge_advertisements`), and the first keeps the URL of the ad it kept, the
+   key of the flat's database row and price history. Fields missing from the cheapest ad (description, year, energy class …) are filled from the
+   others, the most recently published first. Dates are the newest ad's (publication, last
+   seen), except the first publication and first sighting, which stay the oldest (time on the
+   market). The photos are every photo of the ad with the most photos plus each other ad's photo
+   that is not a watermarked copy of one kept (pHash ≤ 10 apart); every ad's fingerprints stay
+   for matching.
 4. **Review.** Pairs that look alike but disagree on price, area or floor wait for a decision in
    the GUI ("same flat" / "different flats"). A decision is keyed by the identity of both ads (own
    price, area, floor and area name) and stops applying when either changes.
@@ -106,9 +125,10 @@ the area. The ranking must see **one flat**, priced at its **cheapest live ad**.
 
 Condition matters twice: it sets the renovation cost and, through the rent model, the rent.
 
-- **One local model.** Qwen3-VL 4B Instruct through Ollama, temperature 0. Chosen in a bake-off
-  against an 8B model on a pairwise-labelled golden set
-  ([`vision_model_survey.md`](vision_model_survey.md)); `evaluation/` holds the harness.
+- **One local model.** Qwen3-VL 4B Instruct through Ollama, temperature 0. Chosen for valid
+  output and speed in a controlled comparison with an 8B model; the pairwise human-label accuracy
+  gate was not completed ([`vision_model_survey.md`](vision_model_survey.md)). `evaluation/` holds
+  the harness.
 - **Evidence, not a number.** The model returns observations per photo (room type, wall and
   floor condition, kitchen and bathroom age, visible damage, renovation signals). Python turns
   them into a score with fixed weights, so the score is reproducible and explainable.
@@ -118,14 +138,17 @@ Condition matters twice: it sets the renovation cost and, through the rent model
   A health guard stops Layer 1 when more than 25 % of recent flats fail, instead of writing
   half-scored data. Photos are deduplicated perceptually before scoring.
 - **Layers.** Layer 0 drops ads without a neighborhood, older than 180 days or with < 3 photos;
-  Layer 2 drops flats whose accepted condition is below 3.0.
+  Layer 1 skips a flat first advertised more than 180 days ago (its oldest ad), which scoring
+  leaves unranked as `on_market_too_long` whatever its photos show; Layer 2 drops flats whose
+  accepted condition is below 3.0.
 
 ---
 
 ## 5. The rent model
 
-`rent/` learns rents from ~5,900 Spitogatos **rental** ads (5,218 after cleaning) and gives
-every sale flat a euro rent.
+`rent/` learns rents from the ~2,500 of ~5,900 Spitogatos **rental** ads whose photos were
+scored (every ranked sale flat has a score; the unscored rentals are the larger, dearer ones)
+and gives every sale flat a euro rent.
 
 - **Model.** Ridge regression on `log(rent)`: log area, floor class, build year, energy class,
   2+ bedrooms and the same photo condition score. **Location** is the size/floor/condition-
@@ -141,7 +164,8 @@ every sale flat a euro rent.
   out-of-fold log errors (split conformal), per group (photo score or not × below ground or
   not). About 90 % of flats let for at least `rent_lo`; a flat with no rentals nearby takes the
   stricter of its group's bound and the held-out-neighborhood bound.
-- **Asked → signed.** Ads ask more than tenants sign for: the ranked rent is `rent_lo × 0.90`.
+- **Asked → signed.** No discount is assumed: the ranked rent is `rent_lo`, an asking rent
+  (`asking_to_achieved` in `CostAssumptions` is 0).
 - **Refresh.** The full pipeline re-scrapes rentals and retrains when the model is 30 days old;
   every fit is appended to `data/rent_model_history.jsonl`.
 
@@ -150,7 +174,7 @@ every sale flat a euro rent.
 ## 6. Cost and renovation
 
 ```text
-all_in_cost = price × 1.08 (transfer tax, notary, lawyer, agent) + renovation
+all_in_cost = price × 1.0557 (transfer tax, agent) + €2,160 (lawyer, notary, registry, engineer) + renovation
 ```
 
 `scoring/yield_model.py` estimates the renovation from the photos alone; an ad saying "needs
@@ -187,7 +211,7 @@ renovation" is shown as a risk flag, never used as the estimate.
 ## 7. Yield and ranking
 
 ```text
-rent        = rent_lo × 12                       (conservative signed rent, or the lease if higher)
+rent        = rent_lo × 12                       (conservative rent, or the lease if higher)
 − vacancy     ½ month a year
 − management  1 month's rent a year
 − maintenance 5 % of the rent
@@ -206,10 +230,11 @@ rent        = rent_lo × 12                       (conservative signed rent, or 
 - **Not ranked, with a reason** (`unranked_deals`): no live ad, on the market over 180 days
   (counted from the oldest ad — agencies renew ads), under 20 m² (the rent model has almost no
   such rentals), fewer than 3 usable photos, no kitchen/living room/bedroom in any photo, an
-  unknown or conflicting floor, a pending duplicate review, shop premises.
+  unknown floor, a pending duplicate review, shop premises. A floor the ads contradict on is
+  taken as the lowest one they name (decided 2026-12-01) and flagged "Floor unclear".
 - **Confidence vs risk.** Confidence counts evidence problems (sparse description, price spread
   between ads, odd room counts, few usable photos). Risk flags (basement, needs renovation …)
-  are shown but do not change the rank.
+  are shown but do not change the rank, except to break a tie between equal yields.
 
 ---
 

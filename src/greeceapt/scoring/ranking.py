@@ -2,14 +2,13 @@
 Within-neighborhood yield ranking (no cross-neighborhood comparison).
 
 Opportunities are ranked **inside their own neighborhood** by the yield kept after every cost
-and tax, at the conservative signed rent of the calibrated rent model (``greeceapt.rent``):
+and tax, at the conservative rent of the calibrated rent model (``greeceapt.rent``):
 
-    net_yield_lo = (a year of rent_lo − every cost − income tax) / (price × 1.08 + renovation)
+    net_yield_lo = (a year of rent_lo − every cost − income tax) / (price × 1.0557 + €2,160 + renovation)
 
 (``rent_yield``), one money figure with no hand-tuned weights. A flat the model cannot price
 (no coordinates, or no rent model at all) is returned unranked with ``rent_<reason>``; a flat
-with no advertisement that is still tracked (``availability``) with ``no_longer_listed`` /
-``xe_only_untracked``.
+with no advertisement that is still tracked (``availability``) with ``no_longer_listed``.
 
 Net yields fall into 0.01 % buckets so tie-breaking is a strict weak order; inside a bucket:
 higher confidence, fewer risk flags, better accepted condition, lower all-in cost, then
@@ -36,7 +35,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 from greeceapt.scoring.market_analytics import floor_multiplier
 from greeceapt.scoring.rent_yield import RentYield, estimate_rent_yield, renovation_alternative
 from greeceapt.scoring.yield_model import YieldAssumptions, YieldEstimate, estimate_yield, let_as_is
-from greeceapt.collect.floor_resolver import apply_floor_resolution
+from greeceapt.collect.floor_resolver import apply_floor_resolution, lowest_floor
 from greeceapt.collect.opportunity_dedupe import collapse_opportunities
 from greeceapt.storage.neighborhoods import canonical_neighborhood
 from greeceapt.storage.util import normalize_listing_url
@@ -177,6 +176,21 @@ def refresh_floor(listing: dict) -> None:
         listing[key] = trial.get(key)
 
 
+def resolve_floor_conflict_to_lowest(listing: dict) -> None:
+    """A flat whose ads contradict each other on the floor is priced on the lowest floor named
+    (by its own evidence or another ad of the flat) and flagged, instead of being left unranked.
+    Applied after the re-collapse: earlier, the definite floor would turn a merge into a review."""
+    if not listing.get("floor_conflict"):
+        return
+    others = [offer.get("floor_class") for offer in listing.get("advertised_offers") or []]
+    lowest = lowest_floor(listing.get("floor_evidence") or [], others)
+    if lowest is None:
+        return
+    listing["floor"], listing["floor_class"] = lowest
+    listing["floor_conflict"] = False
+    listing["floor_conflict_lowest"] = True
+
+
 def _members(listing: Mapping) -> set[str]:
     urls = list(listing.get("source_urls") or []) + [listing.get("url")]
     return {normalize_listing_url(str(url)) or str(url) for url in urls if url}
@@ -217,6 +231,8 @@ def prepare_candidates(
     collapsed = collapse_opportunities(
         listings, dict(decisions), blocked_components=blocked_components, is_tracked=is_tracked
     ).listings
+    for listing in collapsed:
+        resolve_floor_conflict_to_lowest(listing)
     owners: dict[str, list[int]] = {}
     for index, listing in enumerate(collapsed):
         for url in _members(listing):

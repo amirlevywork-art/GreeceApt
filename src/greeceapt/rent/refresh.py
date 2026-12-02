@@ -4,10 +4,9 @@ The net-yield ranking stands on the rent model, so it should follow the market. 
 pipeline calls ``refresh_if_due`` before scoring: when the saved model is older than
 ``REFRESH_AFTER_DAYS`` (or missing) it re-runs the rental sweep (new ads get a detail fetch,
 re-seen ones only a ``last_seen_at``/price update) and retrains on rentals seen in the last
-``TRAIN_WINDOW_DAYS``. New rentals have no Qwen score until ``python -m greeceapt.rent vision``
-runs; the model treats them as "visual missing". A failure keeps the previous model.
-
-    python -m greeceapt.rent refresh [--force]
+``TRAIN_WINDOW_DAYS``. It does not image-score new rentals (hours of model time): they are
+"visual missing" to the model until the GUI's "Update rent model" adds them to the image sample
+(``sample --grow``) and scores them. A failure keeps the previous model.
 """
 
 from __future__ import annotations
